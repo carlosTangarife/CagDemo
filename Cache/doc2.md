@@ -1,4 +1,4 @@
---- EXAMPLE 3 ---
+--- EXAMPLE 2 ---
 Meeting Summary:
 A private healthcare clinic wants a patient portal web application. Patients should be able to register, book appointments with specific doctors, view their upcoming and past appointments, download PDF summaries of consultations (uploaded by clinic staff), and securely message their assigned doctor. Clinic staff need an admin panel to manage doctors, schedules, and upload consultation documents. All patient data must be stored encrypted at rest and the system must comply with basic data protection regulations (GDPR). Stack: .NET 8 API, Angular frontend, PostgreSQL on AWS RDS.
 
