@@ -60,14 +60,20 @@ class Program
             Console.WriteLine("\nProcessing request and generating estimation. Please stand by...");
 
             // 7. Invoke Gemini model using CAG
-            string result = await estimationService.EstimateProjectAsync(meetingSummary, cacheContext);
+            Console.WriteLine("\nProcessing request and generating estimation. Please stand by...");
 
-            // 8. Output generated result
             Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine("\n--- GENERATED ESTIMATION ---\n");
-            Console.WriteLine(result);
+            Console.WriteLine("\n--- GENERATED ESTIMATION (STREAMING) ---\n");
+
+            // Consume the asynchronous stream using await foreach
+            await foreach (string chunk in estimationService.EstimateProjectStreamAsync(meetingSummary, cacheContext))
+            {
+                // Print each chunk to the console in real-time without adding line breaks
+                Console.Write(chunk);
+            }
+
             Console.ResetColor();
-            Console.WriteLine("\n----------------------------");
+            Console.WriteLine("\n\n----------------------------");
         }
         catch (Exception ex)
         {

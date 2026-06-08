@@ -2,5 +2,5 @@ namespace CagDemo.Abstractions;
 
 public interface IEstimationService
 {
-    Task<string> EstimateProjectAsync(string meetingSummary, string cacheContext);
+    IAsyncEnumerable<string> EstimateProjectStreamAsync(string meetingSummary, string cacheContext);
 }
