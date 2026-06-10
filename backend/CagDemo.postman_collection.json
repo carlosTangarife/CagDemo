@@ -1,0 +1,62 @@
+{
+  "info": {
+    "name": "CagDemo API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Liveness check. Returns 200 with {\"status\":\"healthy\"} when the API is up."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Estimation",
+      "item": [
+        {
+          "name": "GET /estimate (SSE stream)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/estimate?meetingSummary=The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs. Stack: .NET 8 backend, React frontend, PostgreSQL on Azure.",
+              "host": ["{{baseUrl}}"],
+              "path": ["estimate"],
+              "query": [
+                {
+                  "key": "meetingSummary",
+                  "value": "The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs. Stack: .NET 8 backend, React frontend, PostgreSQL on Azure."
+                }
+              ]
+            },
+            "description": "Streams an AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nResponse is a Server-Sent Events (SSE) stream. Each event has the format:\n  data: {\"text\":\"...\"}\n\nThe stream ends with a named event:\n  event: done\n  data: {}\n\nNote: Postman renders SSE responses as plain text. Use the browser's EventSource API or curl for real-time streaming."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -42,5 +42,8 @@ public class EstimationEndpoint : IEndpoint
             await response.WriteAsync($"data: {payload}\n\n", ct);
             await response.Body.FlushAsync(ct);
         }
+
+        await response.WriteAsync("event: done\ndata: {}\n\n", ct);
+        await response.Body.FlushAsync(ct);
     }
 }

@@ -5,22 +5,25 @@
 Each use case lives in its own folder under `Features/`. A slice owns its endpoint, request DTO, and any logic specific to that use case. Shared technical concerns live in `Infrastructure/` and `Abstractions/`.
 
 ```
-Features/
-  {UseCase}/
-    {UseCase}Endpoint.cs    ← IEndpoint implementation + handler
-    {UseCase}Request.cs     ← request DTO (record)
-Infrastructure/
-  Cache/
-    LocalFileCacheService.cs
-  Gemini/
-    GeminiEstimationService.cs
-    GeminiSettings.cs
-Abstractions/
-  ICacheService.cs
-  IEstimationService.cs
-  IEndpoint.cs
-Extensions/
-  EndpointExtensions.cs     ← AddEndpoints() + MapEndpoints() discovery
+backend/
+  Features/
+    {UseCase}/
+      {UseCase}Endpoint.cs    ← IEndpoint implementation + handler
+      {UseCase}Request.cs     ← request DTO (record)
+  Infrastructure/
+    Cache/
+      LocalFileCacheService.cs
+    Gemini/
+      GeminiEstimationService.cs
+      GeminiSettings.cs
+  Abstractions/
+    ICacheService.cs
+    IEstimationService.cs
+    IEndpoint.cs
+  Extensions/
+    EndpointExtensions.cs     ← AddEndpoints() + MapEndpoints() discovery
+  Program.cs
+  CagDemo.csproj
 ```
 
 **Rule:** `Program.cs` must never reference a specific feature class directly. All endpoint registration goes through `app.MapEndpoints()`.
