@@ -1,15 +1,15 @@
 using System.Text;
 using CagDemo.Abstractions;
 
-namespace CagDemo.Services;
+namespace CagDemo.Infrastructure.Cache;
 
 public class LocalFileCacheService : ICacheService
 {
     private readonly string _cacheDirectory;
 
-    public LocalFileCacheService()
+    public LocalFileCacheService(IWebHostEnvironment env)
     {
-        _cacheDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Cache");
+        _cacheDirectory = Path.Combine(env.ContentRootPath, "Cache");
     }
 
     public async Task<string> GetConsolidatedCacheAsync()
@@ -31,13 +31,12 @@ public class LocalFileCacheService : ICacheService
         foreach (string file in markdownFiles)
         {
             string fileName = Path.GetFileName(file);
+            string content = await File.ReadAllTextAsync(file);
 
-            var content = await File.ReadAllTextAsync(file);
-            
             consolidatedContent.AppendLine($"--- START REFERENCE EXAMPLE ({fileName}) ---");
             consolidatedContent.AppendLine(content);
             consolidatedContent.AppendLine("--- END REFERENCE EXAMPLE ---");
-            consolidatedContent.AppendLine(); // Adds a blank line separation
+            consolidatedContent.AppendLine();
         }
 
         return consolidatedContent.ToString();
