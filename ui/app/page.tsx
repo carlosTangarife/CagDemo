@@ -5,8 +5,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
-
 type Status = "idle" | "streaming" | "done" | "error";
 
 const markdownComponents: Components = {
@@ -46,6 +44,7 @@ export default function HomePage() {
   const [summary, setSummary] = useState("");
   const [output, setOutput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
+  const [degradedMessage, setDegradedMessage] = useState<string | null>(null);
   const esRef = useRef<EventSource | null>(null);
 
   const handleGenerate = useCallback(() => {
@@ -54,15 +53,17 @@ export default function HomePage() {
     }
 
     setOutput("");
+    setDegradedMessage(null);
     setStatus("streaming");
 
-    const url = `${API_URL}/estimate?meetingSummary=${encodeURIComponent(summary)}`;
+    const url = `/api/estimate?meetingSummary=${encodeURIComponent(summary)}`;
     const es = new EventSource(url);
     esRef.current = es;
 
     es.onmessage = (event: MessageEvent) => {
       try {
         const data = JSON.parse(event.data) as { text: string };
+        console.log(`[SSE] chunk at ${new Date().toISOString()}:`, JSON.stringify(data.text.slice(0, 40)));
         setOutput((prev) => prev + data.text);
       } catch {
         // ignore malformed chunks
@@ -70,8 +71,20 @@ export default function HomePage() {
     };
 
     es.addEventListener("done", () => {
+      console.log(`[SSE] done at ${new Date().toISOString()}`);
       es.close();
       setStatus("done");
+    });
+
+    es.addEventListener("service-degraded", (event: MessageEvent) => {
+      try {
+        const data = JSON.parse(event.data) as { error: string };
+        setDegradedMessage(data.error);
+      } catch {
+        setDegradedMessage("The service is temporarily unavailable. Please try again later.");
+      }
+      es.close();
+      setStatus("error");
     });
 
     es.onerror = () => {
@@ -89,6 +102,7 @@ export default function HomePage() {
     esRef.current?.close();
     setSummary("");
     setOutput("");
+    setDegradedMessage(null);
     setStatus("idle");
   }, []);
 
@@ -145,6 +159,15 @@ export default function HomePage() {
           </div>
         </section>
 
+        {status === "streaming" && !output && (
+          <section className="rounded-lg bg-gray-900 border border-gray-700 p-6">
+            <div className="flex items-center gap-3 text-sm text-gray-400">
+              <span className="inline-block w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+              Analyzing requirements and generating estimation...
+            </div>
+          </section>
+        )}
+
         {output && (
           <section className="rounded-lg bg-gray-900 border border-gray-700 p-6">
             <div className="flex items-center justify-between mb-4">
@@ -161,9 +184,16 @@ export default function HomePage() {
                 <span className="text-xs text-green-400">Complete</span>
               )}
               {status === "error" && (
-                <span className="text-xs text-red-400">Connection error</span>
+                <span className="text-xs text-red-400">
+                  {degradedMessage ? "Service degraded" : "Connection error"}
+                </span>
               )}
             </div>
+            {degradedMessage && (
+              <p className="text-sm text-red-400 bg-red-950/40 border border-red-800 rounded-md px-4 py-3 mb-4">
+                {degradedMessage}
+              </p>
+            )}
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
               {output}
             </ReactMarkdown>
