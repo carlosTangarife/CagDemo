@@ -22,4 +22,19 @@ public static class Telemetry
     public static readonly Counter<long> ProviderFailovers = _meter.CreateCounter<long>(
         "cagdemo.provider.failovers",
         description: "Times a provider failed and fallback was triggered");
+
+    public static readonly Counter<long> LlmInputTokens = _meter.CreateCounter<long>(
+        "cagdemo.llm.input_tokens",
+        unit: "tokens",
+        description: "Input tokens consumed per LLM call");
+
+    public static readonly Counter<long> LlmOutputTokens = _meter.CreateCounter<long>(
+        "cagdemo.llm.output_tokens",
+        unit: "tokens",
+        description: "Output tokens generated per LLM call");
+
+    public static readonly Histogram<long> LlmDurationMs = _meter.CreateHistogram<long>(
+        "cagdemo.llm.duration_ms",
+        unit: "ms",
+        description: "End-to-end LLM call duration");
 }

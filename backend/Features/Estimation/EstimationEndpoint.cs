@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using CagDemo.Abstractions;
+using CagDemo.Infrastructure;
 using CagDemo.Infrastructure.Resilience;
 using Microsoft.Extensions.Logging;
 
@@ -61,6 +63,15 @@ public class EstimationEndpoint : IEndpoint
                 else if (update.Metadata is { } meta)
                 {
                     CallMetadata enriched = meta with { DurationMs = stopwatch.ElapsedMilliseconds };
+
+                    if (!enriched.FromCache)
+                    {
+                        TagList tags = new() { { "provider", enriched.Provider }, { "model", enriched.Model } };
+                        Telemetry.LlmInputTokens.Add(enriched.InputTokens, tags);
+                        Telemetry.LlmOutputTokens.Add(enriched.OutputTokens, tags);
+                        Telemetry.LlmDurationMs.Record(enriched.DurationMs, tags);
+                    }
+
                     string metaPayload = JsonSerializer.Serialize(new
                     {
                         provider = enriched.Provider,
