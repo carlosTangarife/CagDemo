@@ -1,32 +1,143 @@
 # CagDemo Backend
 
-.NET 8 Minimal API that streams AI-powered software project estimations using Cache-Augmented Generation (CAG).
+## What This Is
 
-## Prerequisites
+CagDemo is a proof-of-concept API that generates software project estimations using AI. A project manager pastes raw meeting notes or client requirements, and the system returns a structured cost and time estimate in Markdown — broken down by task, with hours, EUR cost, team composition, and timeline.
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+The core technique is **Cache-Augmented Generation (CAG)**: instead of sending the AI a blank prompt, we inject a set of past estimation examples directly into the context window. This anchors the model's output to a consistent format and rate card, producing estimates that match the team's historical style without fine-tuning.
+
+---
+
+## Business Flow
+
+```
+User pastes meeting notes
+        ↓
+Check Redis cache (is this exact request already answered?)
+        ↓ MISS                          ↓ HIT
+AI generates estimation          Return cached estimation instantly
+(Gemini → OpenAI → Anthropic)
+        ↓
+Buffer response → store in Redis
+        ↓
+Stream response to browser in real-time (word by word)
+```
+
+**Why cache at the Redis level?** Estimation requests for the same project are often repeated (refreshing the page, multiple team members viewing). The Redis cache avoids redundant LLM calls with zero latency on repeated requests.
+
+**Why stream (SSE)?** Large estimates take 5–15 seconds to generate. Streaming shows the result incrementally so the user sees progress instead of a blank screen.
+
+---
+
+## Architecture Overview
+
+The backend uses **Vertical Slice Architecture (VSA)**: each feature owns its endpoint, request types, and business logic. Cross-cutting concerns (caching, resilience, observability) are layered via the Decorator pattern.
+
+### Folder Structure
+
+```
+backend/
+├── Features/
+│   ├── Estimation/       ← GET /estimate  (main feature)
+│   └── Context/          ← GET /estimation-context  (sidebar data)
+├── Infrastructure/
+│   ├── Ai/               ← MEAI wrappers for each LLM provider
+│   ├── Cache/            ← LocalFileCacheService (reads Cache/*.md)
+│   ├── Guardrails/       ← Redis KV cache decorator
+│   ├── Resilience/       ← Multi-provider failover
+│   └── Telemetry.cs      ← OpenTelemetry ActivitySource + Meters
+├── Abstractions/         ← IEstimationService, ICacheService, IEndpoint,
+│                            EstimationUpdate, CallMetadata
+├── Extensions/           ← DI extension methods (LLM, guardrails, OTel)
+├── Templates/
+│   └── system_prompt.md  ← Prompt template ({cacheContext} replaced at runtime)
+├── Cache/
+│   └── *.md              ← Reference estimation examples (the "cache")
+├── docker-compose.yml    ← Redis + Aspire Dashboard
+└── appsettings.json
+```
+
+### Service Decorator Chain
+
+```
+IEstimationService (what endpoints see)
+    └── CachedEstimationService       ← Redis KV cache + metrics
+            └── ResilientEstimationService  ← Provider failover
+                    ├── AiEstimationService("gemini")   ← primary
+                    ├── AiEstimationService("openai")   ← secondary
+                    └── AiEstimationService("anthropic") ← tertiary
+```
+
+Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in DI at startup.
+
+---
+
+## SSE Streaming Protocol
+
+The `/estimate` endpoint uses Server-Sent Events (SSE). The client connects with `EventSource` and receives:
+
+```
+data: {"text":"## Project Estimation\n"}      ← text chunk (N times)
+data: {"text":"| Task | Hours | Cost |\n"}
+
+event: metadata
+data: {"provider":"gemini","model":"gemini-2.5-flash","inputTokens":2471,"outputTokens":426,"fromCache":false,"durationMs":3290}
+
+event: done
+data: {}
+```
+
+On cache hit, the full text arrives in one chunk followed immediately by metadata with `fromCache: true`.
+
+**Why JSON-encoded text chunks?** Markdown contains raw newlines. A bare `\n` inside an SSE `data:` field breaks the protocol. JSON escapes them safely.
+
+---
+
+## Key Technologies & Libraries
+
+| Technology | Version | Role |
+|---|---|---|
+| **.NET 8 Minimal API** | 8.0 | HTTP server, DI container, routing |
+| **Microsoft.Extensions.AI (MEAI)** | 10.7.0 | Provider-agnostic `IChatClient` abstraction over all LLMs |
+| **Google.GenAI** | 1.8.0 | Gemini SDK with native MEAI adapter |
+| **Anthropic SDK** | 12.29.0 | Claude SDK with MEAI adapter |
+| **OpenAI SDK** | via MEAI | GPT models via MEAI wrapper |
+| **Microsoft.Extensions.Caching.StackExchangeRedis** | 8.0.0 | `IDistributedCache` backed by Redis |
+| **OpenTelemetry** | 1.11.x | Traces, metrics, logs exported via OTLP |
+| **Aspire Dashboard** | 9.0 (Docker) | Local observability UI (traces + metrics + logs) |
+| **Swashbuckle** | 6.9.0 | Swagger UI (dev only) |
+
+### Why MEAI?
+
+MEAI (`Microsoft.Extensions.AI`) is the key architectural decision for LLM integration. It provides a single `IChatClient` interface that all providers implement. Switching from Gemini to OpenAI to Anthropic requires **zero code changes** — only configuration. The `GetStreamingResponseAsync` API works identically across providers, including token usage reporting via `UsageContent`.
+
+### Why CAG instead of RAG?
+
+| | CAG (current) | RAG |
+|---|---|---|
+| Context injection | All examples in every prompt | Only relevant examples via vector search |
+| Setup | Drop `.md` files in `Cache/` | Embedding pipeline + vector database |
+| Best for | Small, curated example sets (<20 files) | Large document corpora |
+| Cache invalidation | Model fingerprint hash | Re-embedding required |
+
+The system is designed with `ICacheService` as the seam — replacing `LocalFileCacheService` with a vector-search implementation is the planned evolution to RAG.
 
 ---
 
 ## Infrastructure
 
-All infrastructure services are declared in `docker-compose.yml` (this folder).
+All infrastructure services run via Docker Compose:
 
 ```bash
-# Start Redis + Aspire observability dashboard
 cd backend
 docker compose up -d
-
-# Stop
-docker compose down
 ```
 
 | Service | Port | Purpose |
 |---|---|---|
-| Redis | `6379` | KV cache layer (guardrail) |
-| Aspire Dashboard UI | `18888` | Observability — traces, metrics, logs |
-| Aspire OTLP endpoint | `18889` | Telemetry ingestion (backend sends here) |
+| Redis | 6379 | KV cache for estimation responses |
+| Aspire Dashboard UI | 18888 | Observability: traces, metrics, logs |
+| Aspire OTLP | 18889 | Telemetry ingestion endpoint |
 
 ---
 
@@ -37,103 +148,92 @@ cd backend
 ASPNETCORE_ENVIRONMENT=Development dotnet run
 ```
 
-| Endpoint | URL |
+| URL | Purpose |
 |---|---|
-| API | `http://localhost:5000` |
-| Swagger UI | `http://localhost:5000/swagger` |
+| `http://localhost:5000/estimate?meetingSummary=...` | Main SSE endpoint |
+| `http://localhost:5000/estimation-context` | System prompt + cache files (for UI sidebar) |
+| `http://localhost:5000/health` | Health check |
+| `http://localhost:5000/swagger` | API documentation (dev only) |
 
-> **Note:** `appsettings.Development.json` (git-ignored) holds the real API keys.  
-> Copy `appsettings.json` → `appsettings.Development.json` and fill in the keys before running.
+> API keys go in `appsettings.Development.json` (git-ignored). Never commit them.
 
 ---
 
 ## Observability
 
-### Aspire Dashboard — `http://localhost:18888`
+Open `http://localhost:18888` after `docker compose up -d`.
 
-Open this URL after `docker compose up -d`. No login required (anonymous access enabled).
-
-The dashboard surfaces three pillars:
-
-#### Traces
-Every HTTP request becomes a distributed trace with child spans:
-
-| Span | What it shows |
-|---|---|
-| `GET /estimate` | Full request duration including streaming |
-| `provider.call` | Which LLM provider was called (tag: `provider`) |
-| Outgoing HTTP | Calls to Gemini / OpenAI / Anthropic APIs |
-
-**How to read a trace:**
-1. Go to **Traces** tab
-2. Click any `GET /estimate` trace
-3. Expand child spans to see cache hit/miss and which provider responded
-
-#### Metrics
-Aggregate counters exposed from the app:
+### Custom Metrics
 
 | Metric | Description |
 |---|---|
-| `cagdemo.cache.hits` | Requests served from Redis without calling the LLM |
-| `cagdemo.cache.misses` | Requests that triggered a real LLM call |
-| `cagdemo.provider.failovers` | Times a provider failed and fallback triggered (tag: `provider`) |
-| `http.server.request.duration` | ASP.NET Core request latency (auto-instrumented) |
+| `cagdemo.cache.hits` | Requests served from Redis (no LLM call) |
+| `cagdemo.cache.misses` | Requests that hit the LLM |
+| `cagdemo.provider.failovers` | Provider failures, tagged by provider name |
 
-**How to view metrics:**
-1. Go to **Metrics** tab
-2. Select resource `CagDemo`
-3. Pick any metric from the dropdown
+### Cache Key Structure
 
-#### Logs
-Structured logs from all services, correlated with their traces:
+Every Redis entry uses a 3-segment composite key:
 
-| Prefix | Source | Example |
-|---|---|---|
-| `[Cache]` | `CachedEstimationService` | `[Cache] HIT estimation:a1b2...` |
-| `[SSE]` | `EstimationEndpoint` | `[SSE] chunk #1 at 14:32:01.123` |
-| *(warning)* | `ResilientEstimationService` | `Provider 'gemini' failed — falling back to next` |
+```
+estimation:{summaryHash}:{contextHash}:{modelFingerprint}
+```
 
-**How to view logs:**
-1. Go to **Structured Logs** tab
-2. Filter by resource `CagDemo`
-3. Click any log entry to see its full trace context
+- **summaryHash** — SHA256 of the normalized meeting summary (lowercase, trimmed)
+- **contextHash** — SHA256 of the full Cache/*.md content (invalidates when examples change)
+- **modelFingerprint** — first 8 hex chars of SHA256(provider + model + system_prompt.md) — computed once at startup; changes when model or prompt template changes
+
+This ensures stale cache entries are never served after a deployment that changes the model or prompt.
 
 ---
 
-## Configuration
-
-### OTLP endpoint
-By default the app sends telemetry to the local Aspire dashboard:
+## Configuration Reference
 
 ```json
-// appsettings.json
-"Observability": {
-  "OtlpEndpoint": "http://localhost:18889"
-}
-```
-
-Point this to any OTLP-compatible backend (Jaeger, Grafana Tempo, Datadog, etc.) to switch exporters with no code changes.
-
-### LLM providers
-Configure in `appsettings.Development.json` (never commit API keys):
-
-```json
-"Llm": {
-  "Gemini":    { "Enabled": true,  "ApiKey": "YOUR_KEY", "Model": "gemini-2.5-flash" },
-  "OpenAI":    { "Enabled": true,  "ApiKey": "YOUR_KEY", "Model": "gpt-4o-mini" },
-  "Anthropic": { "Enabled": false, "ApiKey": "YOUR_KEY", "Model": "claude-sonnet-4-6" },
-  "Resilience": {
-    "PrimaryProvider":   "gemini",
-    "SecondaryProvider": "openai",
-    "TertiaryProvider":  "anthropic"
+{
+  "Llm": {
+    "Gemini":    { "Enabled": true,  "ApiKey": "", "Model": "gemini-2.5-flash" },
+    "OpenAI":    { "Enabled": true,  "ApiKey": "", "Model": "gpt-4o-mini" },
+    "Anthropic": { "Enabled": false, "ApiKey": "", "Model": "claude-sonnet-4-6" },
+    "Resilience": {
+      "PrimaryProvider":   "gemini",
+      "SecondaryProvider": "openai",
+      "TertiaryProvider":  "anthropic"
+    }
+  },
+  "Redis": {
+    "ConnectionString": "localhost:6379",
+    "TtlSeconds": 3600
+  },
+  "Observability": {
+    "OtlpEndpoint": "http://localhost:18889"
   }
 }
 ```
 
-### Redis
-```json
-"Redis": {
-  "ConnectionString": "localhost:6379",
-  "TtlSeconds": 3600
-}
-```
+---
+
+## Adding a New LLM Provider
+
+1. Add `PackageReference` in `CagDemo.csproj` and version in `Directory.Packages.props`
+2. Add settings class or reuse `ProviderSettings`
+3. Add a `ProviderSettings` property to `LlmSettings`
+4. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs` — registers keyed `IEstimationService`
+5. Add provider key to `ResilienceSettings` chain in `appsettings.json`
+
+No other files change.
+
+## Adding a New Endpoint
+
+1. Create `Features/{Name}/{Name}Endpoint.cs` implementing `IEndpoint`
+2. Done — the reflection scanner picks it up automatically
+
+## Adding Knowledge to the Cache
+
+Drop any `.md` file into `Cache/`. The `.csproj` copies it to the output directory. No code changes needed. The next request will produce a different `contextHash` and bypass the Redis cache.
+
+---
+
+## Planned Evolution: CAG → RAG
+
+Replace `LocalFileCacheService` (reads all files) with a vector-search implementation that embeds documents and retrieves only the most semantically similar examples per request. `ICacheService` is the seam — no other layers change.

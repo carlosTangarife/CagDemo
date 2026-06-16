@@ -5,36 +5,168 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 @.claude/backend-standards.md
 @.claude/frontend-standards.md
 
+---
+
+## What This Project Does
+
+**CagDemo** is a proof-of-concept API that generates software project estimations using AI. A project manager pastes raw meeting notes or client requirements, and the system returns a structured cost and time estimate in Markdown — broken down by task, with hours, EUR cost, team composition, and timeline.
+
+The core technique is **Cache-Augmented Generation (CAG)**: a set of past estimation examples is injected directly into the LLM context window on every request (in `Cache/*.md`). This anchors the model's output to a consistent format and rate card, producing estimates that match the team's historical style — without fine-tuning or vector search.
+
+**Business flow:**
+```
+User pastes meeting notes
+        ↓
+Check Redis (exact request already answered?)
+        ↓ MISS                        ↓ HIT
+AI generates estimation        Return cached estimation instantly
+(Gemini → OpenAI → Anthropic)
+        ↓
+Buffer response → store in Redis
+        ↓
+Stream response to browser in real-time (word by word via SSE)
+```
+
+---
+
 ## Repository Structure
 
 ```
 root/
-├── backend/   ← .NET 8 Minimal API
-├── ui/        ← Next.js 16 frontend
-└── .claude/   ← AI assistant context files
+├── backend/              ← .NET 8 Minimal API (main code)
+│   ├── Features/         ← one folder per use case (VSA slices)
+│   ├── Infrastructure/   ← cross-cutting: AI, cache, guardrails, resilience, telemetry
+│   ├── Abstractions/     ← interfaces + shared records (IEstimationService, EstimationUpdate, CallMetadata)
+│   ├── Extensions/       ← DI extension methods (LLM, guardrails, observability, endpoints)
+│   ├── Cache/            ← *.md files = reference examples injected into every prompt
+│   └── Templates/        ← system_prompt.md ({cacheContext} is replaced at runtime)
+├── ui/                   ← Next.js 16 frontend
+└── .claude/              ← AI assistant context files (this repo's AI instructions)
 ```
+
+---
 
 ## Commands
 
 ```bash
+# Infrastructure (run once)
+cd backend && docker compose up -d      # starts Redis + Aspire Dashboard
+
 # Backend
 cd backend && dotnet build
-cd backend && dotnet run       # API starts at http://localhost:5000
-                               # Swagger UI at http://localhost:5000/swagger (Development only)
+cd backend && dotnet run                # API at http://localhost:5000
+                                        # Swagger at http://localhost:5000/swagger (dev only)
+                                        # Observability UI at http://localhost:18888
 
 # Frontend
-cd ui && npm run dev           # dev server at http://localhost:3000
-cd ui && npm run build         # production build
+cd ui && npm run dev                    # dev server at http://localhost:3000
+cd ui && npm run build
 ```
 
-No automated tests exist in this project.
+---
+
+## Key Design Decisions
+
+### Why MEAI (Microsoft.Extensions.AI)?
+
+`Microsoft.Extensions.AI` provides a single `IChatClient` interface that all LLM providers implement. Switching from Gemini to OpenAI to Anthropic requires **zero code changes** — only configuration. This is what enables the provider failover chain.
+
+### Why the Decorator Pattern for Services?
+
+The `IEstimationService` decorator chain (Cache → Resilience → AI) separates concerns cleanly:
+- `CachedEstimationService` knows about Redis; nothing else does
+- `ResilientEstimationService` knows about failover; nothing else does
+- `AiEstimationService` knows about LLMs; nothing else does
+
+Each layer is independently testable and replaceable. `EstimationEndpoint` only sees `IEstimationService`.
+
+**Important DI detail:** `ResilientEstimationService` is registered as its **concrete type only** (not as `IEstimationService`). This avoids circular resolution when `GuardrailExtensions` resolves it to wrap it in `CachedEstimationService`.
+
+### Why `EstimationUpdate` instead of `string`?
+
+LLM token metadata (model, tokens in/out) is only available inside `AiEstimationService` during the stream. Duration is only measurable at the endpoint level. The `EstimationUpdate` discriminated union (`Text | Metadata`) lets both flow through the same `IAsyncEnumerable` channel without any layer needing to know about the others' concerns.
+
+### Why SSE (Server-Sent Events) instead of WebSockets?
+
+Large estimates take 5–15 seconds to generate. Streaming shows progress incrementally. SSE is simpler than WebSockets for unidirectional server→client streams and works natively with the browser's `EventSource` API. **SSE endpoints must use GET** — `EventSource` does not support POST.
+
+### Why CAG before RAG?
+
+For a small, curated set of examples (<20 files), injecting everything into every prompt is simpler and equally effective as vector search. The `ICacheService` interface is the seam for a future RAG swap — no other layers change.
+
+---
 
 ## Non-Obvious Rules
 
 - **All code and documentation must be in English.**
 - **Always use `{}` for every conditional and loop body**, even single-line ones.
 - **Postman collection** (`backend/CagDemo.postman_collection.json`) must be kept in sync with the API — update it whenever an endpoint is added, modified, or removed.
+- **Never set `Version` on a `<PackageReference>`** in the `.csproj` — `Directory.Packages.props` is the single source of truth.
+- **API keys must never be committed** — use `appsettings.Development.json` (git-ignored) or environment variables.
 
-## Project in One Line
+---
 
-.NET 8 Minimal API + Next.js 16 frontend that streams AI-powered software project estimations using Cache-Augmented Generation (CAG) with the Gemini API.
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/estimate?meetingSummary=...` | Main SSE stream — yields text chunks, then metadata, then done |
+| GET | `/estimation-context` | JSON: `{ systemPrompt, cacheFiles: [{name, content}] }` for UI sidebar |
+| GET | `/health` | Health check |
+| GET | `/swagger` | Swagger UI (Development only) |
+
+**SSE event protocol for `/estimate`:**
+```
+data: {"text":"..."}          ← N times (text chunks)
+event: metadata
+data: {"provider":"gemini","model":"gemini-2.5-flash","inputTokens":2471,"outputTokens":426,"fromCache":false,"durationMs":3290}
+event: done
+data: {}
+```
+
+On all-provider failure:
+```
+event: service-degraded
+data: {"error":"All configured LLM providers failed."}
+```
+
+---
+
+## Common AI Tasks — Quick Reference
+
+### Add a new LLM provider
+1. Add NuGet package to `CagDemo.csproj` + version in `Directory.Packages.props`
+2. Add `ProviderSettings` property to `Infrastructure/Ai/LlmSettings.cs`
+3. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs`
+4. Add provider key to `appsettings.json` under `Llm.Resilience`
+
+### Add a new API endpoint
+1. Create `Features/{Name}/{Name}Endpoint.cs` implementing `IEndpoint`
+2. Done — reflection scanner in `EndpointExtensions` picks it up automatically
+
+### Add a cross-cutting concern (e.g., rate limiting)
+1. Create a new class implementing `IEstimationService` that wraps another `IEstimationService`
+2. Insert it into the chain in `Extensions/GuardrailExtensions.cs`
+
+### Add reference examples to the CAG context
+Drop any `.md` file into `Cache/`. No code changes needed. The next request gets a different `contextHash` and bypasses Redis, so the new examples take effect immediately.
+
+### Change the prompt template
+Edit `Templates/system_prompt.md`. The `{cacheContext}` placeholder is replaced at runtime. No code changes needed. Changing the prompt changes `modelFingerprint`, so existing Redis entries are bypassed.
+
+### Add a new custom metric
+Add a `Counter<long>` or `Histogram<long>` to `Infrastructure/Telemetry.cs` using the existing `_meter` field. It will be exported automatically via OTLP to the Aspire Dashboard.
+
+---
+
+## Infrastructure
+
+```bash
+cd backend && docker compose up -d
+```
+
+| Service | Port | Purpose |
+|---------|------|---------|
+| Redis | 6379 | KV cache for estimation responses |
+| Aspire Dashboard UI | 18888 | Traces, metrics, logs |
+| Aspire OTLP | 18889 | Telemetry ingestion endpoint |

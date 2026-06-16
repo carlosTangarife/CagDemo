@@ -7,23 +7,47 @@ Each use case lives in its own folder under `Features/`. A slice owns its endpoi
 ```
 backend/
   Features/
-    {UseCase}/
-      {UseCase}Endpoint.cs    ← IEndpoint implementation + handler
-      {UseCase}Request.cs     ← request DTO (record)
+    Context/
+      ContextEndpoint.cs        ← GET /estimation-context (system prompt + cache files)
+    Estimation/
+      EstimationEndpoint.cs     ← GET /estimate (main SSE stream)
+      EstimationRequest.cs      ← request DTO (record)
+    Health/
+      HealthEndpoint.cs         ← GET /health
   Infrastructure/
+    Ai/
+      AiEstimationService.cs    ← MEAI IChatClient wrapper; yields EstimationUpdate stream
+      LlmSettings.cs            ← top-level config; holds per-provider ProviderSettings
+      ProviderSettings.cs       ← ApiKey + Model + Enabled per provider
+      ResilienceSettings.cs     ← PrimaryProvider / SecondaryProvider / TertiaryProvider
     Cache/
-      LocalFileCacheService.cs
-    Gemini/
-      GeminiEstimationService.cs
-      GeminiSettings.cs
+      LocalFileCacheService.cs  ← reads Cache/*.md, implements ICacheService
+    Guardrails/
+      CachedEstimationService.cs ← Redis decorator: cache hit/miss + metrics
+      RedisSettings.cs
+    Resilience/
+      ResilientEstimationService.cs ← provider failover via Channel<EstimationUpdate>
+      ServiceDegradedException.cs
+    Telemetry.cs                ← ActivitySource + Meter (counters: cache.hits, cache.misses, provider.failovers)
   Abstractions/
+    CallMetadata.cs             ← record: Provider, Model, InputTokens, OutputTokens, FromCache, DurationMs
+    EstimationUpdate.cs         ← discriminated union: Text chunk OR Metadata
     ICacheService.cs
-    IEstimationService.cs
     IEndpoint.cs
+    IEstimationService.cs       ← yields IAsyncEnumerable<EstimationUpdate>
   Extensions/
-    EndpointExtensions.cs     ← AddEndpoints() + MapEndpoints() discovery
+    EndpointExtensions.cs       ← AddEndpoints() + MapEndpoints() discovery
+    GuardrailExtensions.cs      ← AddGuardrails(): wires CachedEstimationService over ResilientEstimationService
+    LlmExtensions.cs            ← AddLlmProviders(): registers keyed AiEstimationService per provider
+    ObservabilityExtensions.cs  ← AddObservability(): OpenTelemetry + OTLP exporter
+  Cache/
+    *.md                        ← reference estimation examples (CAG context)
+  Templates/
+    system_prompt.md            ← prompt template; {cacheContext} replaced at runtime
+  docker-compose.yml            ← Redis + Aspire Dashboard
   Program.cs
   CagDemo.csproj
+  Directory.Packages.props      ← single source of truth for NuGet versions
 ```
 
 **Rule:** `Program.cs` must never reference a specific feature class directly. All endpoint registration goes through `app.MapEndpoints()`.
@@ -47,6 +71,36 @@ Adding a new feature = create the slice folder + implement `IEndpoint`. No chang
 
 ---
 
+## Service Decorator Chain
+
+```
+IEstimationService (what endpoints see)
+    └── CachedEstimationService          ← Redis KV cache + cache hit/miss metrics
+            └── ResilientEstimationService    ← provider failover via Channel<EstimationUpdate>
+                    ├── AiEstimationService("gemini")    ← primary
+                    ├── AiEstimationService("openai")    ← secondary
+                    └── AiEstimationService("anthropic") ← tertiary
+```
+
+**DI registration detail:** `ResilientEstimationService` is registered as its **concrete type only** (not as `IEstimationService`). `GuardrailExtensions` resolves it by concrete type to wrap it in `CachedEstimationService`, which is the only `IEstimationService` in the container. This avoids circular resolution. If `ResilientEstimationService` were also registered as `IEstimationService`, resolving `IEstimationService` inside `CachedEstimationService` would cycle back to itself.
+
+---
+
+## EstimationUpdate: Discriminated Union
+
+`IEstimationService` yields `IAsyncEnumerable<EstimationUpdate>` instead of `IAsyncEnumerable<string>`. This lets token metadata flow through the same stream channel without breaking any layer:
+
+```csharp
+public record EstimationUpdate(string? Text = null, CallMetadata? Metadata = null);
+```
+
+- `AiEstimationService` yields N text updates then one final metadata update (with `DurationMs: 0`).
+- `ResilientEstimationService` forwards every `EstimationUpdate` transparently.
+- `CachedEstimationService` buffers only `Text` chunks for Redis storage; passes the `Metadata` chunk through unchanged.
+- `EstimationEndpoint` dispatches by type: text → SSE `data:`, metadata → SSE `event: metadata`, then emits `event: done`.
+
+---
+
 ## CAG Request Flow
 
 ```
@@ -56,39 +110,54 @@ GET /estimate?meetingSummary=...
 EstimationEndpoint.HandleAsync()
         │
         ├─► ICacheService.GetConsolidatedCacheAsync()
-        │     reads Cache/*.md → wraps each file in delimiters → concatenated string
+        │     reads Cache/*.md → wraps each file in XML-style delimiters → concatenated string
         │
-        ├─► Templates/system_prompt.md  ← {cacheContext} placeholder replaced at runtime
+        ├─► Templates/system_prompt.md  ← {cacheContext} replaced at runtime
         │
         └─► IEstimationService.EstimateProjectStreamAsync(summary, cacheContext)
-              calls Google.GenAI GenerateContentStreamAsync
-              yields string chunks
-                    │
-                    ▼
-              SSE response: data: {"text":"..."}\n\n  (flushed per chunk)
+              │  (decorator chain: cache check → provider failover → MEAI IChatClient)
+              └─► yields EstimationUpdate stream
+                        │
+                        ├─ Text updates    → data: {"text":"..."}\n\n  (flushed per chunk)
+                        ├─ Metadata update → event: metadata\ndata: {...}\n\n
+                        └─ (endpoint adds) → event: done\ndata: {}\n\n
 ```
 
 ---
 
 ## SSE Streaming Convention
 
-Endpoint sets `Content-Type: text/event-stream` and flushes after each chunk:
+Endpoint sets `Content-Type: text/event-stream` and dispatches by update type:
 
 ```csharp
 response.ContentType = "text/event-stream";
 response.Headers.CacheControl = "no-cache";
 
-await foreach (string chunk in stream.WithCancellation(ct))
+var stopwatch = Stopwatch.StartNew();
+await foreach (EstimationUpdate update in stream.WithCancellation(ct))
 {
-    string payload = JsonSerializer.Serialize(new { text = chunk });
-    await response.WriteAsync($"data: {payload}\n\n", ct);
-    await response.Body.FlushAsync(ct);
+    if (update.Text is not null)
+    {
+        string payload = JsonSerializer.Serialize(new { text = update.Text });
+        await response.WriteAsync($"data: {payload}\n\n", ct);
+        await response.Body.FlushAsync(ct);
+    }
+    else if (update.Metadata is not null)
+    {
+        CallMetadata meta = update.Metadata with { DurationMs = stopwatch.ElapsedMilliseconds };
+        string payload = JsonSerializer.Serialize(meta, _jsonOptions);
+        await response.WriteAsync($"event: metadata\ndata: {payload}\n\n", ct);
+        await response.Body.FlushAsync(ct);
+    }
 }
+await response.WriteAsync("event: done\ndata: {}\n\n", ct);
 ```
 
-Chunks are JSON-encoded because markdown contains raw newlines — a bare `\n` inside an SSE `data:` field breaks the protocol. JSON escapes them as `\n` inside the string.
+**Why JSON-encode text chunks?** Markdown contains raw newlines. A bare `\n` inside an SSE `data:` field breaks the protocol. JSON escapes them safely.
 
-Use GET (not POST) for SSE endpoints. The browser's native `EventSource` API only supports GET.
+**Use GET (not POST) for SSE endpoints.** The browser's native `EventSource` API only supports GET.
+
+**On `ServiceDegradedException`:** endpoint catches it and emits `event: service-degraded\ndata: {"error":"..."}` before closing the response.
 
 ---
 
@@ -97,23 +166,79 @@ Use GET (not POST) for SSE endpoints. The browser's native `EventSource` API onl
 | Service | Lifetime | Reason |
 |---------|----------|--------|
 | `ICacheService` | Singleton | Idempotent filesystem reads; safe to share |
-| `IEstimationService` | Singleton | `Google.GenAI.Client` is an HTTP client wrapper — Singleton avoids socket exhaustion |
-| `IEndpoint` implementations | Transient | Registered by the discovery mechanism; stateless |
+| `AiEstimationService` (keyed) | Singleton | `IChatClient` is an HTTP client wrapper — Singleton avoids socket exhaustion |
+| `ResilientEstimationService` | Singleton | Concrete-only registration; stateless |
+| `CachedEstimationService` / `IEstimationService` | Singleton | Wraps singletons; `IDistributedCache` is thread-safe |
+| `IEndpoint` implementations | Transient | Registered by discovery mechanism; stateless |
+
+---
+
+## Observability
+
+`ObservabilityExtensions.AddObservability()` wires OpenTelemetry with:
+- **Traces:** ASP.NET Core + HttpClient instrumentation + `ActivitySource("CagDemo")`
+- **Metrics:** ASP.NET Core + HttpClient + `Meter("CagDemo")` (cache.hits, cache.misses, provider.failovers)
+- **Logs:** `ILogger` forwarded via OTLP
+
+All signals export to `Observability:OtlpEndpoint` (default `http://localhost:18889`). The Aspire Dashboard Docker container receives them and exposes a UI at `http://localhost:18888`.
+
+Custom spans are started in `ResilientEstimationService.ProduceAsync` per provider attempt, tagged with `provider` and marked Ok/Error.
 
 ---
 
 ## Configuration
 
-- `appsettings.json` holds `GeminiSettings.ApiKey` and `GeminiSettings.Model`
-- The API key must never be committed — set it via `appsettings.Development.json` (git-ignored) or environment variable `GeminiSettings__ApiKey`
-- All settings are bound via `IOptions<T>` pattern; the section name is the `const string SectionName` on the model class
-- `Directory.Packages.props` is the single source of truth for NuGet versions — never set `Version` on a `<PackageReference>` in the `.csproj`
+```json
+{
+  "Llm": {
+    "Gemini":    { "Enabled": true,  "ApiKey": "", "Model": "gemini-2.5-flash" },
+    "OpenAI":    { "Enabled": true,  "ApiKey": "", "Model": "gpt-4o-mini" },
+    "Anthropic": { "Enabled": false, "ApiKey": "", "Model": "claude-sonnet-4-6" },
+    "Resilience": {
+      "PrimaryProvider":   "gemini",
+      "SecondaryProvider": "openai",
+      "TertiaryProvider":  "anthropic"
+    }
+  },
+  "Redis": { "ConnectionString": "localhost:6379", "TtlSeconds": 3600 },
+  "Observability": { "OtlpEndpoint": "http://localhost:18889" }
+}
+```
+
+- API keys go in `appsettings.Development.json` (git-ignored). Never commit them.
+- All settings use `IOptions<T>` with a `const string SectionName` on the settings class.
+- `Directory.Packages.props` is the single source of truth for NuGet versions — never set `Version` on a `<PackageReference>` in `.csproj`.
+
+---
+
+## Redis Cache Key
+
+```
+estimation:{summaryHash}:{contextHash}:{modelFingerprint}
+```
+
+- **summaryHash** — SHA256 of normalized meeting summary (lowercase, trimmed), base64url-encoded
+- **contextHash** — SHA256 of full Cache/*.md content; changes when examples are added/modified
+- **modelFingerprint** — first 8 hex chars of SHA256(primaryProvider + model + system_prompt.md); computed once at startup by `GuardrailExtensions.ComputeModelFingerprint()`
+
+This ensures stale entries are never served after a deployment that changes the model or prompt.
 
 ---
 
 ## Adding Knowledge to the Cache
 
-Drop any `.md` file into `Cache/`. The `.csproj` copies all `Cache/*.md` to the output directory via `PreserveNewest`. No code changes needed.
+Drop any `.md` file into `Cache/`. The `.csproj` copies all `Cache/*.md` to the output directory via `PreserveNewest`. No code changes needed. The next request produces a different `contextHash` and bypasses Redis.
+
+---
+
+## Adding a New LLM Provider
+
+1. Add `PackageReference` in `CagDemo.csproj`; version in `Directory.Packages.props`
+2. Add a `ProviderSettings` property to `LlmSettings`
+3. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs` — registers a keyed `IEstimationService` using `AiEstimationService`
+4. Add the provider key to `ResilienceSettings` in `appsettings.json`
+
+No other files change.
 
 ---
 
@@ -121,13 +246,14 @@ Drop any `.md` file into `Cache/`. The `.csproj` copies all `Cache/*.md` to the 
 
 | Goal | Action |
 |------|--------|
-| Swap LLM backend | Implement `IEstimationService`, re-register in `Program.cs` |
-| Change context loading (e.g., DB, remote store) | Implement `ICacheService`, re-register in `Program.cs` |
 | Add a new API endpoint | Create `Features/{Name}/{Name}Endpoint.cs` implementing `IEndpoint` |
+| Change context loading (DB, remote, vector store) | Implement `ICacheService`; re-register in `GuardrailExtensions` or `Program.cs` |
+| Add a new cross-cutting concern (rate limiting, auth) | Create a new decorator implementing `IEstimationService`; insert into the chain in DI |
 | Change prompt format/output structure | Edit `Templates/system_prompt.md` — no code changes |
+| Add a new LLM provider | See "Adding a New LLM Provider" above |
 
 ---
 
 ## Planned Evolution: CAG → RAG
 
-This project is intentionally CAG-first. The static cache works well for a small number of reference examples. The planned next phase is RAG (Retrieval-Augmented Generation): replace `LocalFileCacheService` with an implementation that embeds documents and performs semantic search against a vector store, returning only the most relevant examples per request. `ICacheService` is the seam for that swap — no other layers change.
+Replace `LocalFileCacheService` (reads all files into every prompt) with a vector-search implementation that embeds documents and retrieves only the most semantically relevant examples per request. `ICacheService` is the seam — no other layers change.
