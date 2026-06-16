@@ -1,0 +1,67 @@
+using System.ClientModel;
+using Anthropic;
+using CagDemo.Abstractions;
+using CagDemo.Infrastructure.Ai;
+using CagDemo.Infrastructure.Cache;
+using CagDemo.Infrastructure.Resilience;
+using Google.GenAI;
+using Microsoft.Extensions.AI;
+using OpenAI;
+
+namespace CagDemo.Extensions;
+
+public static class LlmExtensions
+{
+    public static IServiceCollection AddLlmServices(this IServiceCollection services, IConfiguration configuration)
+    {
+        IConfigurationSection section = configuration.GetSection(LlmSettings.SectionName);
+        LlmSettings settings = section.Get<LlmSettings>() ?? new();
+
+        services.Configure<LlmSettings>(section);
+        services.AddSingleton<ICacheService, LocalFileCacheService>();
+
+        services.AddGeminiProvider(settings.Gemini);
+        services.AddAnthropicProvider(settings.Anthropic);
+        services.AddOpenAiProvider(settings.OpenAI);
+
+        services.AddSingleton<IEstimationService, ResilientEstimationService>();
+
+        return services;
+    }
+
+    private static void AddGeminiProvider(this IServiceCollection services, ProviderSettings settings)
+    {
+        if (!settings.Enabled || string.IsNullOrEmpty(settings.ApiKey)) { return; }
+
+        services.AddKeyedSingleton<IEstimationService>("gemini", (_, _) =>
+        {
+            IChatClient client = new Client(apiKey: settings.ApiKey).AsIChatClient(settings.Model);
+            ChatOptions options = new() { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } };
+            return (IEstimationService)new AiEstimationService(client, options);
+        });
+    }
+
+    private static void AddAnthropicProvider(this IServiceCollection services, ProviderSettings settings)
+    {
+        if (!settings.Enabled || string.IsNullOrEmpty(settings.ApiKey)) { return; }
+
+        services.AddKeyedSingleton<IEstimationService>("anthropic", (_, _) =>
+        {
+            IChatClient client = new AnthropicClient { ApiKey = settings.ApiKey }.AsIChatClient(settings.Model);
+            return (IEstimationService)new AiEstimationService(client);
+        });
+    }
+
+    private static void AddOpenAiProvider(this IServiceCollection services, ProviderSettings settings)
+    {
+        if (!settings.Enabled || string.IsNullOrEmpty(settings.ApiKey)) { return; }
+
+        services.AddKeyedSingleton<IEstimationService>("openai", (_, _) =>
+        {
+            IChatClient client = new OpenAIClient(new ApiKeyCredential(settings.ApiKey))
+                .GetChatClient(settings.Model)
+                .AsIChatClient();
+            return (IEstimationService)new AiEstimationService(client);
+        });
+    }
+}
