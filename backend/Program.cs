@@ -15,6 +15,7 @@ builder.Services.AddCors(options =>
 });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.AddObservability();
 builder.Services.AddLlmServices(builder.Configuration);
 builder.Services.AddGuardrails(builder.Configuration);
 builder.Services.AddEndpoints(Assembly.GetExecutingAssembly());

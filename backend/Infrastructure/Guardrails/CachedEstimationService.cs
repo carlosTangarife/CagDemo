@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using CagDemo.Abstractions;
+using CagDemo.Infrastructure;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
@@ -40,11 +41,13 @@ public class CachedEstimationService : IEstimationService
         string? cached = await TryGetAsync(key, cancellationToken);
         if (cached is not null)
         {
+            Telemetry.CacheHits.Add(1);
             _logger.LogInformation("[Cache] HIT {Key}", key);
             yield return cached;
             yield break;
         }
 
+        Telemetry.CacheMisses.Add(1);
         _logger.LogInformation("[Cache] MISS {Key}", key);
         var buffer = new StringBuilder();
 
