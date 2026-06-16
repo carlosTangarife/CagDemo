@@ -24,7 +24,7 @@ public static class LlmExtensions
         services.AddAnthropicProvider(settings.Anthropic);
         services.AddOpenAiProvider(settings.OpenAI);
 
-        services.AddSingleton<IEstimationService, ResilientEstimationService>();
+        services.AddSingleton<ResilientEstimationService>();
 
         return services;
     }

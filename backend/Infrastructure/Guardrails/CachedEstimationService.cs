@@ -1,0 +1,103 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using CagDemo.Abstractions;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Logging;
+
+namespace CagDemo.Infrastructure.Guardrails;
+
+public class CachedEstimationService : IEstimationService
+{
+    private readonly IEstimationService _inner;
+    private readonly IDistributedCache _cache;
+    private readonly int _ttlSeconds;
+    private readonly ILogger<CachedEstimationService> _logger;
+    private readonly string _modelFingerprint;
+
+    public CachedEstimationService(
+        IEstimationService inner,
+        IDistributedCache cache,
+        int ttlSeconds,
+        ILogger<CachedEstimationService> logger,
+        string modelFingerprint)
+    {
+        _inner = inner;
+        _cache = cache;
+        _ttlSeconds = ttlSeconds;
+        _logger = logger;
+        _modelFingerprint = modelFingerprint;
+        _logger.LogInformation("[Cache] Model fingerprint: {Fingerprint}", _modelFingerprint);
+    }
+
+    public async IAsyncEnumerable<string> EstimateProjectStreamAsync(
+        string meetingSummary,
+        string cacheContext,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        string key = BuildKey(meetingSummary, cacheContext, _modelFingerprint);
+
+        string? cached = await TryGetAsync(key, cancellationToken);
+        if (cached is not null)
+        {
+            _logger.LogInformation("[Cache] HIT {Key}", key);
+            yield return cached;
+            yield break;
+        }
+
+        _logger.LogInformation("[Cache] MISS {Key}", key);
+        var buffer = new StringBuilder();
+
+        await foreach (string chunk in _inner.EstimateProjectStreamAsync(meetingSummary, cacheContext, cancellationToken))
+        {
+            buffer.Append(chunk);
+            yield return chunk;
+        }
+
+        await TrySetAsync(key, buffer.ToString());
+    }
+
+    private async Task<string?> TryGetAsync(string key, CancellationToken ct)
+    {
+        try
+        {
+            return await _cache.GetStringAsync(key, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Cache] Redis unavailable on GET — bypassing cache");
+            return null;
+        }
+    }
+
+    private async Task TrySetAsync(string key, string value)
+    {
+        try
+        {
+            await _cache.SetStringAsync(key, value,
+                new DistributedCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(_ttlSeconds)
+                },
+                CancellationToken.None);
+            _logger.LogInformation("[Cache] SET {Key} (TTL {Ttl}s)", key, _ttlSeconds);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Cache] Redis unavailable on SET — response not cached");
+        }
+    }
+
+    private static string BuildKey(string summary, string context, string modelFingerprint)
+    {
+        string summaryHash = Hash64(summary.Trim().ToLowerInvariant());
+        string contextHash = Hash64(context);
+        return $"estimation:{summaryHash}:{contextHash}:{modelFingerprint}";
+    }
+
+    private static string Hash64(string input)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        return Convert.ToHexString(hash);
+    }
+}
