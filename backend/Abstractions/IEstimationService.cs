@@ -2,7 +2,7 @@ namespace CagDemo.Abstractions;
 
 public interface IEstimationService
 {
-    IAsyncEnumerable<string> EstimateProjectStreamAsync(
+    IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
         string meetingSummary,
         string cacheContext,
         CancellationToken cancellationToken = default);

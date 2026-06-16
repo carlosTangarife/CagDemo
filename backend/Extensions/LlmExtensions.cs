@@ -37,7 +37,7 @@ public static class LlmExtensions
         {
             IChatClient client = new Client(apiKey: settings.ApiKey).AsIChatClient(settings.Model);
             ChatOptions options = new() { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } };
-            return (IEstimationService)new AiEstimationService(client, options);
+            return (IEstimationService)new AiEstimationService(client, options, "gemini", settings.Model);
         });
     }
 
@@ -48,7 +48,7 @@ public static class LlmExtensions
         services.AddKeyedSingleton<IEstimationService>("anthropic", (_, _) =>
         {
             IChatClient client = new AnthropicClient { ApiKey = settings.ApiKey }.AsIChatClient(settings.Model);
-            return (IEstimationService)new AiEstimationService(client);
+            return (IEstimationService)new AiEstimationService(client, provider: "anthropic", model: settings.Model);
         });
     }
 
@@ -61,7 +61,7 @@ public static class LlmExtensions
             IChatClient client = new OpenAIClient(new ApiKeyCredential(settings.ApiKey))
                 .GetChatClient(settings.Model)
                 .AsIChatClient();
-            return (IEstimationService)new AiEstimationService(client);
+            return (IEstimationService)new AiEstimationService(client, provider: "openai", model: settings.Model);
         });
     }
 }

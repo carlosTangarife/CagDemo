@@ -31,7 +31,7 @@ public class CachedEstimationService : IEstimationService
         _logger.LogInformation("[Cache] Model fingerprint: {Fingerprint}", _modelFingerprint);
     }
 
-    public async IAsyncEnumerable<string> EstimateProjectStreamAsync(
+    public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
         string meetingSummary,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -43,7 +43,10 @@ public class CachedEstimationService : IEstimationService
         {
             Telemetry.CacheHits.Add(1);
             _logger.LogInformation("[Cache] HIT {Key}", key);
-            yield return cached;
+            yield return new EstimationUpdate(Text: cached);
+            yield return new EstimationUpdate(Metadata: new CallMetadata(
+                Provider: "cache", Model: "redis", InputTokens: 0, OutputTokens: 0,
+                FromCache: true, DurationMs: 0));
             yield break;
         }
 
@@ -51,13 +54,19 @@ public class CachedEstimationService : IEstimationService
         _logger.LogInformation("[Cache] MISS {Key}", key);
         var buffer = new StringBuilder();
 
-        await foreach (string chunk in _inner.EstimateProjectStreamAsync(meetingSummary, cacheContext, cancellationToken))
+        await foreach (EstimationUpdate update in _inner.EstimateProjectStreamAsync(meetingSummary, cacheContext, cancellationToken))
         {
-            buffer.Append(chunk);
-            yield return chunk;
+            if (update.Text is not null)
+            {
+                buffer.Append(update.Text);
+                yield return update;
+            }
+            else if (update.Metadata is not null)
+            {
+                await TrySetAsync(key, buffer.ToString());
+                yield return update;
+            }
         }
-
-        await TrySetAsync(key, buffer.ToString());
     }
 
     private async Task<string?> TryGetAsync(string key, CancellationToken ct)

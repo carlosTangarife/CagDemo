@@ -1,0 +1,9 @@
+namespace CagDemo.Abstractions;
+
+public record CallMetadata(
+    string Provider,
+    string Model,
+    int InputTokens,
+    int OutputTokens,
+    bool FromCache,
+    long DurationMs);

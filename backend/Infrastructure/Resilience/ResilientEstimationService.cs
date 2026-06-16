@@ -41,27 +41,27 @@ public class ResilientEstimationService : IEstimationService
         _providers = [.. providers];
     }
 
-    public async IAsyncEnumerable<string> EstimateProjectStreamAsync(
+    public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
         string meetingSummary,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var channel = Channel.CreateUnbounded<string>();
+        var channel = Channel.CreateUnbounded<EstimationUpdate>();
 
         _ = Task.Run(
             () => ProduceAsync(meetingSummary, cacheContext, channel.Writer, cancellationToken),
             cancellationToken);
 
-        await foreach (string chunk in channel.Reader.ReadAllAsync(cancellationToken))
+        await foreach (EstimationUpdate update in channel.Reader.ReadAllAsync(cancellationToken))
         {
-            yield return chunk;
+            yield return update;
         }
     }
 
     private async Task ProduceAsync(
         string meetingSummary,
         string cacheContext,
-        ChannelWriter<string> writer,
+        ChannelWriter<EstimationUpdate> writer,
         CancellationToken ct)
     {
         foreach ((IEstimationService service, string name) in _providers)
@@ -77,9 +77,9 @@ public class ResilientEstimationService : IEstimationService
 
             try
             {
-                await foreach (string chunk in service.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
+                await foreach (EstimationUpdate update in service.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
                 {
-                    await writer.WriteAsync(chunk, ct);
+                    await writer.WriteAsync(update, ct);
                 }
                 activity?.SetStatus(ActivityStatusCode.Ok);
                 writer.TryComplete();

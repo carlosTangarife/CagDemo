@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using CagDemo.Abstractions;
 using CagDemo.Infrastructure.Resilience;
@@ -39,19 +40,39 @@ public class EstimationEndpoint : IEndpoint
         response.Headers["X-Accel-Buffering"] = "no";
         response.Headers["Connection"] = "keep-alive";
 
+        var stopwatch = Stopwatch.StartNew();
+        int chunkIndex = 0;
+
         try
         {
-            int chunkIndex = 0;
-            await foreach (string chunk in estimation.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
+            await foreach (EstimationUpdate update in estimation.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
             {
-                logger.LogInformation("[SSE] chunk #{Index} at {Time}: {Preview}",
-                    ++chunkIndex,
-                    DateTime.UtcNow.ToString("HH:mm:ss.fff"),
-                    chunk.Length > 40 ? chunk[..40] : chunk);
+                if (update.Text is { } text)
+                {
+                    logger.LogInformation("[SSE] chunk #{Index} at {Time}: {Preview}",
+                        ++chunkIndex,
+                        DateTime.UtcNow.ToString("HH:mm:ss.fff"),
+                        text.Length > 40 ? text[..40] : text);
 
-                string payload = JsonSerializer.Serialize(new { text = chunk });
-                await response.WriteAsync($"data: {payload}\n\n", ct);
-                await response.BodyWriter.FlushAsync(ct);
+                    string payload = JsonSerializer.Serialize(new { text });
+                    await response.WriteAsync($"data: {payload}\n\n", ct);
+                    await response.BodyWriter.FlushAsync(ct);
+                }
+                else if (update.Metadata is { } meta)
+                {
+                    CallMetadata enriched = meta with { DurationMs = stopwatch.ElapsedMilliseconds };
+                    string metaPayload = JsonSerializer.Serialize(new
+                    {
+                        provider = enriched.Provider,
+                        model = enriched.Model,
+                        inputTokens = enriched.InputTokens,
+                        outputTokens = enriched.OutputTokens,
+                        fromCache = enriched.FromCache,
+                        durationMs = enriched.DurationMs
+                    });
+                    await response.WriteAsync($"event: metadata\ndata: {metaPayload}\n\n", ct);
+                    await response.BodyWriter.FlushAsync(ct);
+                }
             }
 
             logger.LogInformation("[SSE] stream complete — {Total} chunks", chunkIndex);
