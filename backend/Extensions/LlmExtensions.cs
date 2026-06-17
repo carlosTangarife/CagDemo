@@ -7,6 +7,7 @@ using CagDemo.Infrastructure.Resilience;
 using Google.GenAI;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using OpenAI.Chat;
 
 namespace CagDemo.Extensions;
 
@@ -23,6 +24,7 @@ public static class LlmExtensions
         services.AddGeminiProvider(settings.Gemini);
         services.AddAnthropicProvider(settings.Anthropic);
         services.AddOpenAiProvider(settings.OpenAI);
+        services.AddLmStudioProviders(settings.LmStudio);
 
         services.AddSingleton<ResilientEstimationService>();
 
@@ -63,5 +65,29 @@ public static class LlmExtensions
                 .AsIChatClient();
             return (IEstimationService)new AiEstimationService(client, provider: "openai", model: settings.Model);
         });
+    }
+
+    private static void AddLmStudioProviders(this IServiceCollection services, LmStudioProviderSettings[] entries)
+    {
+        foreach (LmStudioProviderSettings entry in entries)
+        {
+            if (!entry.Enabled || string.IsNullOrWhiteSpace(entry.Name) || string.IsNullOrWhiteSpace(entry.Model))
+            {
+                continue;
+            }
+
+            string name = entry.Name;
+            string model = entry.Model;
+            Uri endpoint = new(entry.Endpoint);
+
+            services.AddKeyedSingleton<IEstimationService>(name, (_, _) =>
+            {
+                OpenAIClientOptions clientOptions = new() { Endpoint = endpoint };
+                IChatClient client = new OpenAIClient(new ApiKeyCredential("lm-studio"), clientOptions)
+                    .GetChatClient(model)
+                    .AsIChatClient();
+                return (IEstimationService)new AiEstimationService(client, provider: name, model: model);
+            });
+        }
     }
 }

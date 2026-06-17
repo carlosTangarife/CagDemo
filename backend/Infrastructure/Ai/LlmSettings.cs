@@ -6,5 +6,6 @@ public class LlmSettings
     public ProviderSettings Gemini { get; init; } = new();
     public ProviderSettings Anthropic { get; init; } = new();
     public ProviderSettings OpenAI { get; init; } = new();
+    public LmStudioProviderSettings[] LmStudio { get; init; } = [];
     public ResilienceSettings Resilience { get; init; } = new();
 }

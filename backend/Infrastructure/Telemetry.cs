@@ -37,4 +37,8 @@ public static class Telemetry
         "cagdemo.llm.duration_ms",
         unit: "ms",
         description: "End-to-end LLM call duration");
+
+    public static readonly Counter<long> LlmRetries = _meter.CreateCounter<long>(
+        "cagdemo.llm.retries",
+        description: "Rate-limit retries per provider before failover or success");
 }

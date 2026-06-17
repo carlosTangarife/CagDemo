@@ -51,11 +51,7 @@ public class EstimationEndpoint : IEndpoint
             {
                 if (update.Text is { } text)
                 {
-                    logger.LogInformation("[SSE] chunk #{Index} at {Time}: {Preview}",
-                        ++chunkIndex,
-                        DateTime.UtcNow.ToString("HH:mm:ss.fff"),
-                        text.Length > 40 ? text[..40] : text);
-
+                    ++chunkIndex;
                     string payload = JsonSerializer.Serialize(new { text });
                     await response.WriteAsync($"data: {payload}\n\n", ct);
                     await response.BodyWriter.FlushAsync(ct);
