@@ -185,6 +185,94 @@ export async function GET(request: Request) {
 
 ---
 
+## SSE Streams
+
+Use `EventSource` (not `fetch`) for Server-Sent Events — it handles reconnection and named events natively.
+
+**EventSource only supports GET.** Always use a Route Handler as a proxy when the upstream is on a different origin.
+
+### Standard consumption pattern (Client Component)
+
+```tsx
+"use client";
+
+const es = new EventSource(`/api/estimate?${params}`);
+
+es.onmessage = (e) => {
+  // default event type — text chunks
+  const { text } = JSON.parse(e.data) as { text: string };
+  setOutput((prev) => prev + text);
+};
+
+es.addEventListener("metadata", (e) => {
+  // named event — fires once at the end of the stream
+  setMetadata(JSON.parse(e.data));
+});
+
+es.addEventListener("done", () => {
+  es.close();
+  setStatus("done");
+});
+
+es.addEventListener("service-degraded", (e) => {
+  setError(JSON.parse(e.data).error);
+  es.close();
+  setStatus("error");
+});
+
+es.onerror = () => {
+  es.close();
+  setStatus((prev) => (prev === "streaming" ? "error" : "done"));
+};
+```
+
+**Why `addEventListener` for named events?** `es.onmessage` only fires for events without an `event:` field. Named events (`event: metadata`, `event: done`) require `addEventListener` — `onmessage` never receives them.
+
+**Always call `es.close()`** on terminal events (`done`, `service-degraded`, `onerror`). The browser will otherwise keep the connection open indefinitely.
+
+### Route Handler as SSE proxy
+
+When the backend SSE endpoint is on a different origin (e.g., `localhost:5000` in dev, an internal service in prod), proxy it through a Route Handler so the browser only talks to the Next.js origin:
+
+```ts
+// app/api/estimate/route.ts
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest): Promise<Response> {
+  const summary = request.nextUrl.searchParams.get("meetingSummary") ?? "";
+
+  if (!summary.trim()) {
+    return new Response('data: {"error":"meetingSummary is required"}\n\n', {
+      status: 400,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }
+
+  const upstream = await fetch(`${BACKEND_URL}/estimate?meetingSummary=${encodeURIComponent(summary)}`, {
+    cache: "no-store",
+  });
+
+  if (!upstream.ok || !upstream.body) {
+    return new Response('data: {"error":"backend error"}\n\n', {
+      status: upstream.status,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }
+
+  return new Response(upstream.body, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      "X-Accel-Buffering": "no",   // disables Nginx buffering in production
+    },
+  });
+}
+```
+
+`export const dynamic = "force-dynamic"` is required — without it Next.js may try to statically cache the route at build time.
+
+---
+
 ## State Management
 
 | Need | Tool |

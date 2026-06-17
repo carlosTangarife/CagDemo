@@ -74,7 +74,38 @@ Each layer is independent and replaceable. `EstimationEndpoint` only knows about
 
 ## SSE Streaming Protocol
 
-The `/estimate` endpoint uses Server-Sent Events (SSE). The client connects with `EventSource` and receives:
+### End-to-End Communication Flow
+
+```
+Browser (EventSource)
+        │  GET /api/estimate?meetingSummary=...
+        ▼
+Next.js Route Handler   ui/app/api/estimate/route.ts
+        │  validates input, proxies to GET http://localhost:5000/estimate?meetingSummary=...
+        │  pipes upstream.body back to browser unchanged
+        ▼
+.NET Backend   Features/Estimation/EstimationEndpoint.cs
+        │  Content-Type: text/event-stream
+        │
+        ├─ data: {"text":"..."}        × N   ← EstimationUpdate.Text chunks (flushed per chunk)
+        ├─ event: metadata
+        │  data: {"provider":...}      × 1   ← EstimationUpdate.Metadata (DurationMs enriched here)
+        └─ event: done
+           data: {}                    × 1   ← endpoint adds this after the async stream ends
+        ▼
+Next.js Route Handler
+        │  streams chunks back to browser unchanged
+        ▼
+Browser EventSource listeners   ui/app/_components/EstimatorClient.tsx
+        ├─ es.onmessage            → appends text chunk to output state
+        ├─ "metadata" listener     → sets callMetadata state, records OTel metrics (input/output tokens, duration)
+        ├─ "done" listener         → es.close(), sets status = "done"
+        └─ "service-degraded"      → shows error banner, es.close(), sets status = "error"
+```
+
+**Why the Next.js proxy?** The browser cannot call `localhost:5000` directly in production — origins don't match. The Next.js route handler (`/api/estimate`) normalizes the origin and also adds input validation and a fallback error response if the backend is unreachable.
+
+### Wire Format
 
 ```
 data: {"text":"## Project Estimation\n"}      ← text chunk (N times)
@@ -88,6 +119,12 @@ data: {}
 ```
 
 On cache hit, the full text arrives in one chunk followed immediately by metadata with `fromCache: true`.
+
+On all-provider failure:
+```
+event: service-degraded
+data: {"error":"All configured LLM providers failed."}
+```
 
 **Why JSON-encoded text chunks?** Markdown contains raw newlines. A bare `\n` inside an SSE `data:` field breaks the protocol. JSON escapes them safely.
 
