@@ -1,4 +1,3 @@
-using System.ClientModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -14,18 +13,22 @@ public class ResilientEstimationService : IEstimationService
 {
     private readonly (IEstimationService Service, string Name)[] _providers;
     private readonly ILogger<ResilientEstimationService> _logger;
+    private readonly IErrorClassifier _classifier;
+    private readonly IBackoffStrategy _backoff;
     private readonly int _maxRetriesPerProvider;
-    private readonly int _initialRetryDelayMs;
 
     public ResilientEstimationService(
         IOptions<LlmSettings> options,
         IServiceProvider sp,
+        IErrorClassifier classifier,
+        IBackoffStrategy backoff,
         ILogger<ResilientEstimationService> logger)
     {
         _logger = logger;
+        _classifier = classifier;
+        _backoff = backoff;
         ResilienceSettings resilience = options.Value.Resilience;
         _maxRetriesPerProvider = resilience.MaxRetriesPerProvider;
-        _initialRetryDelayMs = resilience.InitialRetryDelayMs;
 
         IEstimationService primary = sp.GetKeyedService<IEstimationService>(resilience.PrimaryProvider)
             ?? throw new InvalidOperationException(
@@ -89,19 +92,30 @@ public class ResilientEstimationService : IEstimationService
         ChannelWriter<EstimationUpdate> writer,
         CancellationToken ct)
     {
+        bool skipBackoff = false;
+
         for (int attempt = 0; attempt <= _maxRetriesPerProvider; attempt++)
         {
             if (ct.IsCancellationRequested) { writer.TryComplete(); return true; }
 
-            if (attempt > 0)
+            if (attempt > 0 && !skipBackoff)
             {
-                TimeSpan delay = ComputeBackoffDelay(attempt);
+                TimeSpan delay = _backoff.ComputeDelay(attempt);
                 _logger.LogWarning(
-                    "Provider '{Provider}' rate-limited — retry {Attempt}/{Max} in {Ms}ms",
+                    "Provider '{Provider}' retry {Attempt}/{Max} with backoff {Ms}ms",
                     name, attempt, _maxRetriesPerProvider, (int)delay.TotalMilliseconds);
                 Telemetry.LlmRetries.Add(1, new TagList { { "provider", name } });
                 await Task.Delay(delay, ct);
             }
+            else if (attempt > 0)
+            {
+                _logger.LogWarning(
+                    "Provider '{Provider}' retry {Attempt}/{Max} immediately (timeout)",
+                    name, attempt, _maxRetriesPerProvider);
+                Telemetry.LlmRetries.Add(1, new TagList { { "provider", name } });
+            }
+
+            skipBackoff = false;
 
             using Activity? activity = Telemetry.ActivitySource.StartActivity("provider.call");
             activity?.SetTag("provider", name);
@@ -122,13 +136,31 @@ public class ResilientEstimationService : IEstimationService
                 writer.TryComplete();
                 return true;
             }
-            catch (Exception ex) when (IsRateLimit(ex) && attempt < _maxRetriesPerProvider)
-            {
-                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-            }
             catch (Exception ex)
             {
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+
+                ErrorStrategy strategy = _classifier.Classify(ex);
+
+                if (strategy == ErrorStrategy.FailFast)
+                {
+                    _logger.LogWarning(ex, "Provider '{Provider}' auth error — skipping immediately", name);
+                    Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
+                    return false;
+                }
+
+                if (strategy == ErrorStrategy.RetryDelay && attempt < _maxRetriesPerProvider)
+                {
+                    // retry handled by next loop iteration — delay is applied at the top
+                    continue;
+                }
+
+                if (strategy == ErrorStrategy.RetrySame && attempt < _maxRetriesPerProvider)
+                {
+                    skipBackoff = true;
+                    continue;
+                }
+
                 Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
                 _logger.LogWarning(ex, "Provider '{Provider}' failed (attempt {Attempt}) — falling back to next", name, attempt + 1);
                 return false;
@@ -138,21 +170,5 @@ public class ResilientEstimationService : IEstimationService
         Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
         _logger.LogWarning("Provider '{Provider}' exhausted {Max} retries — falling back to next", name, _maxRetriesPerProvider);
         return false;
-    }
-
-    private TimeSpan ComputeBackoffDelay(int attempt)
-    {
-        double baseMs = _initialRetryDelayMs * Math.Pow(2, attempt - 1);
-        double jitter = Random.Shared.NextDouble() * 0.4 - 0.2;
-        return TimeSpan.FromMilliseconds(baseMs * (1 + jitter));
-    }
-
-    private static bool IsRateLimit(Exception ex)
-    {
-        if (ex is ClientResultException { Status: 429 }) { return true; }
-        if (ex.InnerException is ClientResultException { Status: 429 }) { return true; }
-        return ex.Message.Contains("429", StringComparison.Ordinal)
-            || ex.Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
-            || ex.Message.Contains("quota exceeded", StringComparison.OrdinalIgnoreCase);
     }
 }

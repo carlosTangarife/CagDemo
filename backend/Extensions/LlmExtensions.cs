@@ -26,6 +26,8 @@ public static class LlmExtensions
         services.AddOpenAiProvider(settings.OpenAI);
         services.AddLmStudioProviders(settings.LmStudio);
 
+        services.AddSingleton<IErrorClassifier, HttpErrorClassifier>();
+        services.AddSingleton<IBackoffStrategy>(_ => new ExponentialBackoffStrategy(settings.Resilience.InitialRetryDelayMs));
         services.AddSingleton<ResilientEstimationService>();
 
         return services;
