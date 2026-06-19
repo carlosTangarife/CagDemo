@@ -40,7 +40,11 @@ public static class LlmExtensions
         services.AddKeyedSingleton<IEstimationService>("gemini", (_, _) =>
         {
             IChatClient client = new Client(apiKey: settings.ApiKey).AsIChatClient(settings.Model);
-            ChatOptions options = new() { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } };
+            ChatOptions options = new()
+            {
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
+                MaxOutputTokens = settings.MaxOutputTokens
+            };
             return (IEstimationService)new AiEstimationService(client, options, "gemini", settings.Model);
         });
     }
@@ -52,7 +56,8 @@ public static class LlmExtensions
         services.AddKeyedSingleton<IEstimationService>("anthropic", (_, _) =>
         {
             IChatClient client = new AnthropicClient { ApiKey = settings.ApiKey }.AsIChatClient(settings.Model);
-            return (IEstimationService)new AiEstimationService(client, provider: "anthropic", model: settings.Model);
+            ChatOptions options = new() { MaxOutputTokens = settings.MaxOutputTokens };
+            return (IEstimationService)new AiEstimationService(client, options, "anthropic", settings.Model);
         });
     }
 
@@ -65,7 +70,8 @@ public static class LlmExtensions
             IChatClient client = new OpenAIClient(new ApiKeyCredential(settings.ApiKey))
                 .GetChatClient(settings.Model)
                 .AsIChatClient();
-            return (IEstimationService)new AiEstimationService(client, provider: "openai", model: settings.Model);
+            ChatOptions options = new() { MaxOutputTokens = settings.MaxOutputTokens };
+            return (IEstimationService)new AiEstimationService(client, options, "openai", settings.Model);
         });
     }
 
@@ -88,7 +94,8 @@ public static class LlmExtensions
                 IChatClient client = new OpenAIClient(new ApiKeyCredential("lm-studio"), clientOptions)
                     .GetChatClient(model)
                     .AsIChatClient();
-                return (IEstimationService)new AiEstimationService(client, provider: name, model: model);
+                ChatOptions options = new() { MaxOutputTokens = entry.MaxOutputTokens };
+                return (IEstimationService)new AiEstimationService(client, options, provider: name, model: model);
             });
         }
     }
