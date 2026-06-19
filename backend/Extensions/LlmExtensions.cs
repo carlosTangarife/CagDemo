@@ -20,6 +20,7 @@ public static class LlmExtensions
 
         services.Configure<LlmSettings>(section);
         services.AddSingleton<ICacheService, LocalFileCacheService>();
+        services.AddSingleton<IPricingService, PricingService>();
 
         services.AddGeminiProvider(settings.Gemini);
         services.AddAnthropicProvider(settings.Anthropic);
@@ -37,9 +38,13 @@ public static class LlmExtensions
     {
         if (!settings.Enabled || string.IsNullOrEmpty(settings.ApiKey)) { return; }
 
-        services.AddKeyedSingleton<IEstimationService>("gemini", (_, _) =>
+        services.AddKeyedSingleton<IEstimationService>("gemini", (sp, _) =>
         {
-            IChatClient client = new Client(apiKey: settings.ApiKey).AsIChatClient(settings.Model);
+            IChatClient inner = new Client(apiKey: settings.ApiKey).AsIChatClient(settings.Model);
+            IChatClient client = new ChatClientBuilder(inner)
+                .UseLogging()
+                .UseOpenTelemetry()
+                .Build(sp);
             ChatOptions options = new()
             {
                 Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
@@ -53,9 +58,13 @@ public static class LlmExtensions
     {
         if (!settings.Enabled || string.IsNullOrEmpty(settings.ApiKey)) { return; }
 
-        services.AddKeyedSingleton<IEstimationService>("anthropic", (_, _) =>
+        services.AddKeyedSingleton<IEstimationService>("anthropic", (sp, _) =>
         {
-            IChatClient client = new AnthropicClient { ApiKey = settings.ApiKey }.AsIChatClient(settings.Model);
+            IChatClient inner = new AnthropicClient { ApiKey = settings.ApiKey }.AsIChatClient(settings.Model);
+            IChatClient client = new ChatClientBuilder(inner)
+                .UseLogging()
+                .UseOpenTelemetry()
+                .Build(sp);
             ChatOptions options = new() { MaxOutputTokens = settings.MaxOutputTokens };
             return (IEstimationService)new AiEstimationService(client, options, "anthropic", settings.Model);
         });
@@ -65,11 +74,15 @@ public static class LlmExtensions
     {
         if (!settings.Enabled || string.IsNullOrEmpty(settings.ApiKey)) { return; }
 
-        services.AddKeyedSingleton<IEstimationService>("openai", (_, _) =>
+        services.AddKeyedSingleton<IEstimationService>("openai", (sp, _) =>
         {
-            IChatClient client = new OpenAIClient(new ApiKeyCredential(settings.ApiKey))
+            IChatClient inner = new OpenAIClient(new ApiKeyCredential(settings.ApiKey))
                 .GetChatClient(settings.Model)
                 .AsIChatClient();
+            IChatClient client = new ChatClientBuilder(inner)
+                .UseLogging()
+                .UseOpenTelemetry()
+                .Build(sp);
             ChatOptions options = new() { MaxOutputTokens = settings.MaxOutputTokens };
             return (IEstimationService)new AiEstimationService(client, options, "openai", settings.Model);
         });
@@ -88,12 +101,16 @@ public static class LlmExtensions
             string model = entry.Model;
             Uri endpoint = new(entry.Endpoint);
 
-            services.AddKeyedSingleton<IEstimationService>(name, (_, _) =>
+            services.AddKeyedSingleton<IEstimationService>(name, (sp, _) =>
             {
                 OpenAIClientOptions clientOptions = new() { Endpoint = endpoint };
-                IChatClient client = new OpenAIClient(new ApiKeyCredential("lm-studio"), clientOptions)
+                IChatClient inner = new OpenAIClient(new ApiKeyCredential("lm-studio"), clientOptions)
                     .GetChatClient(model)
                     .AsIChatClient();
+                IChatClient client = new ChatClientBuilder(inner)
+                    .UseLogging()
+                    .UseOpenTelemetry()
+                    .Build(sp);
                 ChatOptions options = new() { MaxOutputTokens = entry.MaxOutputTokens };
                 return (IEstimationService)new AiEstimationService(client, options, provider: name, model: model);
             });

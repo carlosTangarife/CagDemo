@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using CagDemo.Abstractions;
+using CagDemo.Infrastructure;
 using CagDemo.Infrastructure.Ai;
 using CagDemo.Infrastructure.Guardrails;
 using CagDemo.Infrastructure.Resilience;
@@ -12,6 +13,7 @@ public static class GuardrailExtensions
 {
     public static IServiceCollection AddGuardrails(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddSingleton<IMetricsRecorder, MetricsRecorder>();
         RedisSettings redis = configuration.GetSection(RedisSettings.SectionName).Get<RedisSettings>() ?? new();
         string fingerprint = ComputeModelFingerprint(configuration);
 
@@ -26,6 +28,7 @@ public static class GuardrailExtensions
                 sp.GetRequiredService<IDistributedCache>(),
                 redis.TtlSeconds,
                 sp.GetRequiredService<ILogger<CachedEstimationService>>(),
+                sp.GetRequiredService<IMetricsRecorder>(),
                 fingerprint));
 
         return services;

@@ -6,4 +6,6 @@ public record CallMetadata(
     int InputTokens,
     int OutputTokens,
     bool FromCache,
-    long DurationMs);
+    long DurationMs,
+    string? FinishReason,
+    decimal CostEstimateUsd);

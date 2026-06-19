@@ -51,10 +51,16 @@ public class AiEstimationService : IEstimationService
 
         int inputTokens = 0;
         int outputTokens = 0;
+        string? finishReason = null;
 
         await foreach (ChatResponseUpdate update in _client
             .GetStreamingResponseAsync(messages, _defaultOptions, cancellationToken))
         {
+            if (update.FinishReason is { } reason)
+            {
+                finishReason = reason.ToString();
+            }
+
             if (!string.IsNullOrEmpty(update.Text))
             {
                 yield return new EstimationUpdate(Text: update.Text);
@@ -79,6 +85,8 @@ public class AiEstimationService : IEstimationService
             InputTokens: inputTokens,
             OutputTokens: outputTokens,
             FromCache: false,
-            DurationMs: 0));
+            DurationMs: 0,
+            FinishReason: finishReason,
+            CostEstimateUsd: 0));
     }
 }

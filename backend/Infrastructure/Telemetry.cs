@@ -41,4 +41,21 @@ public static class Telemetry
     public static readonly Counter<long> LlmRetries = _meter.CreateCounter<long>(
         "cagdemo.llm.retries",
         description: "Rate-limit retries per provider before failover or success");
+
+    public static readonly Counter<long> LlmFinishReasons = _meter.CreateCounter<long>(
+        "cagdemo.llm.finish_reasons",
+        description: "Distribution of LLM finish reasons (stop, length, content_filter)");
+
+    public static readonly Counter<long> LlmErrors = _meter.CreateCounter<long>(
+        "cagdemo.llm.errors",
+        description: "LLM errors categorized by type");
+
+    public static readonly Histogram<double> LlmCostUsd = _meter.CreateHistogram<double>(
+        "cagdemo.llm.cost_usd",
+        unit: "usd",
+        description: "Estimated cost per LLM call in USD");
+
+    public static readonly Counter<long> FallbackAttempts = _meter.CreateCounter<long>(
+        "cagdemo.provider.fallbacks",
+        description: "Fallback attempts with source and destination provider");
 }

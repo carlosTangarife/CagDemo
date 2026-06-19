@@ -1,8 +1,6 @@
 using System.Diagnostics;
-using System.Diagnostics.Metrics;
-using System.Text.Json;
 using CagDemo.Abstractions;
-using CagDemo.Infrastructure;
+using CagDemo.Infrastructure.Ai;
 using CagDemo.Infrastructure.Resilience;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +23,8 @@ public class EstimationEndpoint : IEndpoint
         string meetingSummary,
         IEstimationService estimation,
         ICacheService cache,
+        IMetricsRecorder metrics,
+        IPricingService pricing,
         HttpResponse response,
         ILogger<EstimationEndpoint> logger,
         CancellationToken ct)
@@ -42,6 +42,7 @@ public class EstimationEndpoint : IEndpoint
         response.Headers["X-Accel-Buffering"] = "no";
         response.Headers["Connection"] = "keep-alive";
 
+        var sse = new SseWriter(response);
         var stopwatch = Stopwatch.StartNew();
         int chunkIndex = 0;
 
@@ -49,48 +50,42 @@ public class EstimationEndpoint : IEndpoint
         {
             await foreach (EstimationUpdate update in estimation.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
             {
-                if (update.Text is { } text)
+                switch (update)
                 {
-                    ++chunkIndex;
-                    string payload = JsonSerializer.Serialize(new { text });
-                    await response.WriteAsync($"data: {payload}\n\n", ct);
-                    await response.BodyWriter.FlushAsync(ct);
-                }
-                else if (update.Metadata is { } meta)
-                {
-                    CallMetadata enriched = meta with { DurationMs = stopwatch.ElapsedMilliseconds };
+                    case { Text: { } text }:
+                        ++chunkIndex;
+                        await sse.WriteTextAsync(text, ct);
+                        break;
 
-                    if (!enriched.FromCache)
-                    {
-                        TagList tags = new() { { "provider", enriched.Provider }, { "model", enriched.Model } };
-                        Telemetry.LlmInputTokens.Add(enriched.InputTokens, tags);
-                        Telemetry.LlmOutputTokens.Add(enriched.OutputTokens, tags);
-                        Telemetry.LlmDurationMs.Record(enriched.DurationMs, tags);
-                    }
+                    case { Metadata: { } meta }:
+                        CallMetadata enriched = meta with
+                        {
+                            DurationMs = stopwatch.ElapsedMilliseconds,
+                            CostEstimateUsd = pricing.CalculateCost(meta.Provider, meta.InputTokens, meta.OutputTokens)
+                        };
 
-                    string metaPayload = JsonSerializer.Serialize(new
-                    {
-                        provider = enriched.Provider,
-                        model = enriched.Model,
-                        inputTokens = enriched.InputTokens,
-                        outputTokens = enriched.OutputTokens,
-                        fromCache = enriched.FromCache,
-                        durationMs = enriched.DurationMs
-                    });
-                    await response.WriteAsync($"event: metadata\ndata: {metaPayload}\n\n", ct);
-                    await response.BodyWriter.FlushAsync(ct);
+                        if (!enriched.FromCache)
+                        {
+                            metrics.RecordLlmCall(enriched.Provider, enriched.Model, enriched.InputTokens, enriched.OutputTokens, enriched.DurationMs);
+                            metrics.RecordCost(enriched.Provider, enriched.Model, (double)enriched.CostEstimateUsd);
+
+                            if (enriched.FinishReason is not null)
+                            {
+                                metrics.RecordFinishReason(enriched.Provider, enriched.Model, enriched.FinishReason);
+                            }
+                        }
+
+                        await sse.WriteMetadataAsync(enriched, ct);
+                        break;
                 }
             }
 
             logger.LogInformation("[SSE] stream complete — {Total} chunks", chunkIndex);
-            await response.WriteAsync("event: done\ndata: {}\n\n", ct);
-            await response.BodyWriter.FlushAsync(ct);
+            await sse.WriteDoneAsync(ct);
         }
         catch (ServiceDegradedException ex)
         {
-            string errorPayload = JsonSerializer.Serialize(new { error = ex.Message });
-            await response.WriteAsync($"event: service-degraded\ndata: {errorPayload}\n\n", ct);
-            await response.BodyWriter.FlushAsync(ct);
+            await sse.WriteServiceDegradedAsync(ex.Message, ct);
         }
     }
 }

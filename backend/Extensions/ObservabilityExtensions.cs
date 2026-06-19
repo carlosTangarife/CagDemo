@@ -20,11 +20,13 @@ public static class ObservabilityExtensions
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddSource(Telemetry.ActivitySourceName)
+                .AddSource("Microsoft.Extensions.AI")
                 .AddOtlpExporter(o => o.Endpoint = otlpUri))
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddMeter(Telemetry.MeterName)
+                .AddMeter("Microsoft.Extensions.AI")
                 .AddOtlpExporter(o => o.Endpoint = otlpUri));
 
         builder.Logging.AddOpenTelemetry(logging =>

@@ -14,6 +14,7 @@ public class CachedEstimationService : IEstimationService
     private readonly IDistributedCache _cache;
     private readonly int _ttlSeconds;
     private readonly ILogger<CachedEstimationService> _logger;
+    private readonly IMetricsRecorder _metrics;
     private readonly string _modelFingerprint;
 
     public CachedEstimationService(
@@ -21,12 +22,14 @@ public class CachedEstimationService : IEstimationService
         IDistributedCache cache,
         int ttlSeconds,
         ILogger<CachedEstimationService> logger,
+        IMetricsRecorder metrics,
         string modelFingerprint)
     {
         _inner = inner;
         _cache = cache;
         _ttlSeconds = ttlSeconds;
         _logger = logger;
+        _metrics = metrics;
         _modelFingerprint = modelFingerprint;
         _logger.LogInformation("[Cache] Model fingerprint: {Fingerprint}", _modelFingerprint);
     }
@@ -41,16 +44,16 @@ public class CachedEstimationService : IEstimationService
         string? cached = await TryGetAsync(key, cancellationToken);
         if (cached is not null)
         {
-            Telemetry.CacheHits.Add(1);
+            _metrics.RecordCacheHit();
             _logger.LogInformation("[Cache] HIT {Key}", key);
             yield return new EstimationUpdate(Text: cached);
             yield return new EstimationUpdate(Metadata: new CallMetadata(
                 Provider: "cache", Model: "redis", InputTokens: 0, OutputTokens: 0,
-                FromCache: true, DurationMs: 0));
+                FromCache: true, DurationMs: 0, FinishReason: null, CostEstimateUsd: 0));
             yield break;
         }
 
-        Telemetry.CacheMisses.Add(1);
+        _metrics.RecordCacheMiss();
         _logger.LogInformation("[Cache] MISS {Key}", key);
         var buffer = new StringBuilder();
 
