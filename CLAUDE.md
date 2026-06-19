@@ -35,8 +35,9 @@ Stream response to browser in real-time (word by word via SSE)
 root/
 ├── backend/              ← .NET 8 Minimal API (main code)
 │   ├── Features/         ← one folder per use case (VSA slices)
-│   ├── Infrastructure/   ← cross-cutting: AI, cache, guardrails, resilience, telemetry
-│   ├── Abstractions/     ← interfaces + shared records (IEstimationService, EstimationUpdate, CallMetadata)
+│   │   └── Estimation/   ← EstimationEndpoint.cs, SseWriter.cs, EstimationRequest.cs
+│   ├── Infrastructure/   ← cross-cutting: AI, cache, guardrails, resilience, telemetry, pricing, metrics
+│   ├── Abstractions/     ← interfaces + shared records (IEstimationService, IMetricsRecorder, CallMetadata)
 │   ├── Extensions/       ← DI extension methods (LLM, guardrails, observability, endpoints)
 │   ├── Cache/            ← *.md files = reference examples injected into every prompt
 │   └── Templates/        ← system_prompt.md ({cacheContext} is replaced at runtime)
@@ -119,7 +120,7 @@ For a small, curated set of examples (<20 files), injecting everything into ever
 ```
 data: {"text":"..."}          ← N times (text chunks)
 event: metadata
-data: {"provider":"gemini","model":"gemini-2.5-flash","inputTokens":2471,"outputTokens":426,"fromCache":false,"durationMs":3290}
+data: {"provider":"gemini","model":"gemini-2.5-flash","inputTokens":2471,"outputTokens":426,"fromCache":false,"durationMs":3290,"finishReason":"stop","costEstimateUsd":0.0008}
 event: done
 data: {}
 ```
@@ -136,9 +137,10 @@ data: {"error":"All configured LLM providers failed."}
 
 ### Add a new LLM provider
 1. Add NuGet package to `CagDemo.csproj` + version in `Directory.Packages.props`
-2. Add `ProviderSettings` property to `Infrastructure/Ai/LlmSettings.cs`
-3. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs`
-4. Add provider key to `appsettings.json` under `Llm.Resilience`
+2. Add `ProviderSettings` property to `Infrastructure/Ai/LlmSettings.cs` (with `PricePerMillionInputTokens` and `PricePerMillionOutputTokens`)
+3. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs` — wrap the `IChatClient` with `.UseLogging().UseOpenTelemetry()` via `ChatClientBuilder`
+4. Add pricing config under the provider in `appsettings.json`
+5. Add provider key to `Llm.Resilience` order in `appsettings.json`
 
 ### Add a new API endpoint
 1. Create `Features/{Name}/{Name}Endpoint.cs` implementing `IEndpoint`
@@ -155,7 +157,9 @@ Drop any `.md` file into `Cache/`. No code changes needed. The next request gets
 Edit `Templates/system_prompt.md`. The `{cacheContext}` placeholder is replaced at runtime. No code changes needed. Changing the prompt changes `modelFingerprint`, so existing Redis entries are bypassed.
 
 ### Add a new custom metric
-Add a `Counter<long>` or `Histogram<long>` to `Infrastructure/Telemetry.cs` using the existing `_meter` field. It will be exported automatically via OTLP to the Aspire Dashboard.
+1. Add `Counter<long>` or `Histogram<long>` to `Infrastructure/Telemetry.cs` using the existing `_meter` field
+2. Add the corresponding method to `Abstractions/IMetricsRecorder.cs` and implement in `Infrastructure/MetricsRecorder.cs`
+3. Instrument the call site by injecting `IMetricsRecorder` — never reference `Telemetry` statically outside `MetricsRecorder`
 
 ---
 

@@ -53,7 +53,7 @@
                 }
               ]
             },
-            "description": "Streams an AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nResponse is a Server-Sent Events (SSE) stream. Each event has the format:\n  data: {\"text\":\"...\"}\n\nThe stream ends with a named event:\n  event: done\n  data: {}\n\nNote: Postman renders SSE responses as plain text. Use the browser's EventSource API or curl for real-time streaming."
+            "description": "Streams an AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nResponse is a Server-Sent Events (SSE) stream. Events:\n  data: {\"text\":\"...\"}                                ← N text chunks\n  event: metadata\\ndata: {\"provider\":\"...\",\"model\":\"...\",\"inputTokens\":N,\"outputTokens\":N,\"fromCache\":false,\"durationMs\":N,\"finishReason\":\"stop\",\"costEstimateUsd\":0.00}  ← final metadata\n  event: done\\ndata: {}\n\nOn all-provider failure:\n  event: service-degraded\\ndata: {\"error\":\"...\"}\n\nNote: Postman renders SSE responses as plain text. Use the browser's EventSource API or curl for real-time streaming."
           }
         }
       ]
