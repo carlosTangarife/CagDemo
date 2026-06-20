@@ -47,10 +47,17 @@ public static class GuardrailExtensions
             _ => "unknown"
         };
 
-        string promptPath = Path.Combine(AppContext.BaseDirectory, "Templates", "system_prompt.md");
-        string promptContent = File.Exists(promptPath) ? File.ReadAllText(promptPath) : string.Empty;
+        string version = settings.PromptVersion;
+        string templatesDir = Path.Combine(AppContext.BaseDirectory, "Templates", version);
 
-        string raw = $"{provider}|{model}|{promptContent}";
+        string systemContent = File.Exists(Path.Combine(templatesDir, "system.j2"))
+            ? File.ReadAllText(Path.Combine(templatesDir, "system.j2"))
+            : string.Empty;
+        string userContent = File.Exists(Path.Combine(templatesDir, "user.j2"))
+            ? File.ReadAllText(Path.Combine(templatesDir, "user.j2"))
+            : string.Empty;
+
+        string raw = $"{provider}|{model}|{version}|{systemContent}|{userContent}";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash)[..8];
     }

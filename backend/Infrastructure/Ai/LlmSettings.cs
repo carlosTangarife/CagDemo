@@ -8,4 +8,5 @@ public class LlmSettings
     public ProviderSettings OpenAI { get; init; } = new();
     public LmStudioProviderSettings[] LmStudio { get; init; } = [];
     public ResilienceSettings Resilience { get; init; } = new();
+    public string PromptVersion { get; init; } = "v1";
 }

@@ -7,19 +7,23 @@ namespace CagDemo.Infrastructure.Ai;
 public class AiEstimationService : IEstimationService
 {
     private readonly IChatClient _client;
-    private readonly string _promptTemplatePath;
+    private readonly ITemplateRenderer _templateRenderer;
+    private readonly string _promptVersion;
     private readonly ChatOptions? _defaultOptions;
     private readonly string _provider;
     private readonly string _model;
 
     public AiEstimationService(
         IChatClient client,
+        ITemplateRenderer templateRenderer,
+        string promptVersion,
         ChatOptions? defaultOptions = null,
         string provider = "unknown",
         string model = "unknown")
     {
         _client = client;
-        _promptTemplatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "system_prompt.md");
+        _templateRenderer = templateRenderer;
+        _promptVersion = promptVersion;
         _defaultOptions = defaultOptions;
         _provider = provider;
         _model = model;
@@ -35,18 +39,13 @@ public class AiEstimationService : IEstimationService
             throw new ArgumentException("Meeting summary cannot be null or empty.", nameof(meetingSummary));
         }
 
-        if (!File.Exists(_promptTemplatePath))
-        {
-            throw new FileNotFoundException($"System prompt template not found at: {_promptTemplatePath}");
-        }
-
-        string promptTemplate = await File.ReadAllTextAsync(_promptTemplatePath, cancellationToken);
-        string systemInstructions = promptTemplate.Replace("{cacheContext}", cacheContext);
+        var (systemPrompt, userPrompt) = await _templateRenderer.RenderPromptsAsync(
+            _promptVersion, cacheContext, meetingSummary, cancellationToken);
 
         List<ChatMessage> messages =
         [
-            new(ChatRole.System, systemInstructions),
-            new(ChatRole.User, $"Analyze the following client meeting summary and estimate the project:\n\n{meetingSummary}")
+            new(ChatRole.System, systemPrompt),
+            new(ChatRole.User, userPrompt)
         ];
 
         int inputTokens = 0;

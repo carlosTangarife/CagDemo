@@ -4,8 +4,10 @@ using CagDemo.Abstractions;
 using CagDemo.Infrastructure.Ai;
 using CagDemo.Infrastructure.Cache;
 using CagDemo.Infrastructure.Resilience;
+using CagDemo.Infrastructure.Templates;
 using Google.GenAI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
 using OpenAI;
 using OpenAI.Chat;
 
@@ -21,6 +23,7 @@ public static class LlmExtensions
         services.Configure<LlmSettings>(section);
         services.AddSingleton<ICacheService, LocalFileCacheService>();
         services.AddSingleton<IPricingService, PricingService>();
+        services.AddSingleton<ITemplateRenderer, ScribanTemplateRenderer>();
 
         services.AddGeminiProvider(settings.Gemini);
         services.AddAnthropicProvider(settings.Anthropic);
@@ -50,7 +53,9 @@ public static class LlmExtensions
                 Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
                 MaxOutputTokens = settings.MaxOutputTokens
             };
-            return (IEstimationService)new AiEstimationService(client, options, "gemini", settings.Model);
+            var renderer = sp.GetRequiredService<ITemplateRenderer>();
+            string promptVersion = sp.GetRequiredService<IOptions<LlmSettings>>().Value.PromptVersion;
+            return (IEstimationService)new AiEstimationService(client, renderer, promptVersion, options, "gemini", settings.Model);
         });
     }
 
@@ -66,7 +71,9 @@ public static class LlmExtensions
                 .UseOpenTelemetry()
                 .Build(sp);
             ChatOptions options = new() { MaxOutputTokens = settings.MaxOutputTokens };
-            return (IEstimationService)new AiEstimationService(client, options, "anthropic", settings.Model);
+            var renderer = sp.GetRequiredService<ITemplateRenderer>();
+            string promptVersion = sp.GetRequiredService<IOptions<LlmSettings>>().Value.PromptVersion;
+            return (IEstimationService)new AiEstimationService(client, renderer, promptVersion, options, "anthropic", settings.Model);
         });
     }
 
@@ -84,7 +91,9 @@ public static class LlmExtensions
                 .UseOpenTelemetry()
                 .Build(sp);
             ChatOptions options = new() { MaxOutputTokens = settings.MaxOutputTokens };
-            return (IEstimationService)new AiEstimationService(client, options, "openai", settings.Model);
+            var renderer = sp.GetRequiredService<ITemplateRenderer>();
+            string promptVersion = sp.GetRequiredService<IOptions<LlmSettings>>().Value.PromptVersion;
+            return (IEstimationService)new AiEstimationService(client, renderer, promptVersion, options, "openai", settings.Model);
         });
     }
 
@@ -112,7 +121,9 @@ public static class LlmExtensions
                     .UseOpenTelemetry()
                     .Build(sp);
                 ChatOptions options = new() { MaxOutputTokens = entry.MaxOutputTokens };
-                return (IEstimationService)new AiEstimationService(client, options, provider: name, model: model);
+                var renderer = sp.GetRequiredService<ITemplateRenderer>();
+                string promptVersion = sp.GetRequiredService<IOptions<LlmSettings>>().Value.PromptVersion;
+                return (IEstimationService)new AiEstimationService(client, renderer, promptVersion, options, provider: name, model: model);
             });
         }
     }
