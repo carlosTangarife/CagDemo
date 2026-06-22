@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using CagDemo.Abstractions;
+using CagDemo.Features.Estimation;
 using CagDemo.Infrastructure.Ai;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -50,14 +51,14 @@ public class ResilientEstimationService : IEstimationService
     }
 
     public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
-        string meetingSummary,
+        EstimationRequest request,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var channel = Channel.CreateUnbounded<EstimationUpdate>();
 
         _ = Task.Run(
-            () => ProduceAsync(meetingSummary, cacheContext, channel.Writer, cancellationToken),
+            () => ProduceAsync(request, cacheContext, channel.Writer, cancellationToken),
             cancellationToken);
 
         await foreach (EstimationUpdate update in channel.Reader.ReadAllAsync(cancellationToken))
@@ -67,7 +68,7 @@ public class ResilientEstimationService : IEstimationService
     }
 
     private async Task ProduceAsync(
-        string meetingSummary,
+        EstimationRequest request,
         string cacheContext,
         ChannelWriter<EstimationUpdate> writer,
         CancellationToken ct)
@@ -78,7 +79,7 @@ public class ResilientEstimationService : IEstimationService
         {
             if (ct.IsCancellationRequested) { writer.TryComplete(); return; }
 
-            bool succeeded = await TryProviderAsync(service, name, meetingSummary, cacheContext, writer, ct);
+            bool succeeded = await TryProviderAsync(service, name, request, cacheContext, writer, ct);
             if (succeeded) { return; }
 
             if (previousProvider is not null)
@@ -95,7 +96,7 @@ public class ResilientEstimationService : IEstimationService
     private async Task<bool> TryProviderAsync(
         IEstimationService service,
         string name,
-        string meetingSummary,
+        EstimationRequest request,
         string cacheContext,
         ChannelWriter<EstimationUpdate> writer,
         CancellationToken ct)
@@ -131,7 +132,7 @@ public class ResilientEstimationService : IEstimationService
 
             try
             {
-                await foreach (EstimationUpdate update in service.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
+                await foreach (EstimationUpdate update in service.EstimateProjectStreamAsync(request, cacheContext, ct))
                 {
                     await writer.WriteAsync(update, ct);
                 }
@@ -161,7 +162,6 @@ public class ResilientEstimationService : IEstimationService
                 if (strategy == ErrorStrategy.RetryDelay && attempt < _maxRetriesPerProvider)
                 {
                     Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "rate_limit" } });
-                    // retry handled by next loop iteration — delay is applied at the top
                     continue;
                 }
 

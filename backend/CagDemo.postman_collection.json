@@ -43,13 +43,25 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/estimate?meetingSummary=The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs. Stack: .NET 8 backend, React frontend, PostgreSQL on Azure.",
+              "raw": "{{baseUrl}}/estimate?description=The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs.&projectType=web_saas&detailLevel=detailed&outputFormat=phases_table",
               "host": ["{{baseUrl}}"],
               "path": ["estimate"],
               "query": [
                 {
-                  "key": "meetingSummary",
-                  "value": "The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs. Stack: .NET 8 backend, React frontend, PostgreSQL on Azure."
+                  "key": "description",
+                  "value": "The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs."
+                },
+                {
+                  "key": "projectType",
+                  "value": "web_saas"
+                },
+                {
+                  "key": "detailLevel",
+                  "value": "detailed"
+                },
+                {
+                  "key": "outputFormat",
+                  "value": "phases_table"
                 }
               ]
             },

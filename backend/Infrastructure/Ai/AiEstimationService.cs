@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using CagDemo.Abstractions;
+using CagDemo.Features.Estimation;
 using Microsoft.Extensions.AI;
 
 namespace CagDemo.Infrastructure.Ai;
@@ -30,17 +31,17 @@ public class AiEstimationService : IEstimationService
     }
 
     public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
-        string meetingSummary,
+        EstimationRequest request,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(meetingSummary))
+        if (string.IsNullOrWhiteSpace(request.Description))
         {
-            throw new ArgumentException("Meeting summary cannot be null or empty.", nameof(meetingSummary));
+            throw new ArgumentException("Description cannot be null or empty.", nameof(request));
         }
 
         var (systemPrompt, userPrompt) = await _templateRenderer.RenderPromptsAsync(
-            _promptVersion, cacheContext, meetingSummary, cancellationToken);
+            _promptVersion, cacheContext, request, cancellationToken);
 
         List<ChatMessage> messages =
         [

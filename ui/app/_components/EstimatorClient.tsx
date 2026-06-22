@@ -4,7 +4,26 @@ import { useState, useRef, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
-import type { CallMetadata, ContextData, Status } from "@/types";
+import type { CallMetadata, ContextData, Status, ProjectType, DetailLevel, OutputFormat } from "@/types";
+
+const PROJECT_TYPES: { value: ProjectType; label: string }[] = [
+  { value: "mobile_app", label: "Mobile App" },
+  { value: "web_saas", label: "Web SaaS" },
+  { value: "internal_tool", label: "Internal Tool" },
+  { value: "data_pipeline", label: "Data Pipeline" },
+];
+
+const DETAIL_LEVELS: { value: DetailLevel; label: string }[] = [
+  { value: "summary", label: "Summary" },
+  { value: "medium", label: "Medium" },
+  { value: "detailed", label: "Detailed" },
+];
+
+const OUTPUT_FORMATS: { value: OutputFormat; label: string }[] = [
+  { value: "phases_table", label: "Phases Table" },
+  { value: "line_items", label: "Line Items" },
+  { value: "narrative", label: "Narrative" },
+];
 
 const markdownComponents: Components = {
   h2: ({ children }) => (
@@ -44,15 +63,20 @@ interface EstimatorClientProps {
 }
 
 export function EstimatorClient({ initialContext }: EstimatorClientProps) {
-  const [summary, setSummary] = useState("");
+  const [description, setDescription] = useState("");
+  const [projectType, setProjectType] = useState<ProjectType>("mobile_app");
+  const [detailLevel, setDetailLevel] = useState<DetailLevel>("medium");
+  const [outputFormat, setOutputFormat] = useState<OutputFormat>("phases_table");
   const [output, setOutput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [degradedMessage, setDegradedMessage] = useState<string | null>(null);
   const [callMetadata, setCallMetadata] = useState<CallMetadata | null>(null);
   const esRef = useRef<EventSource | null>(null);
 
+  const isFormValid = description.trim().length >= 20 && description.trim().length <= 2000;
+
   const handleGenerate = useCallback(() => {
-    if (!summary.trim() || status === "streaming") {
+    if (!isFormValid || status === "streaming") {
       return;
     }
 
@@ -61,7 +85,14 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
     setCallMetadata(null);
     setStatus("streaming");
 
-    const url = `/api/estimate?meetingSummary=${encodeURIComponent(summary)}`;
+    const params = new URLSearchParams({
+      description: description.trim(),
+      projectType,
+      detailLevel,
+      outputFormat,
+    });
+
+    const url = `/api/estimate?${params.toString()}`;
     const es = new EventSource(url);
     esRef.current = es;
 
@@ -102,7 +133,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
       es.close();
       setStatus((prev) => (prev === "streaming" ? "error" : "done"));
     };
-  }, [summary, status]);
+  }, [description, projectType, detailLevel, outputFormat, isFormValid, status]);
 
   const handleStop = useCallback(() => {
     esRef.current?.close();
@@ -111,7 +142,10 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
 
   const handleReset = useCallback(() => {
     esRef.current?.close();
-    setSummary("");
+    setDescription("");
+    setProjectType("mobile_app");
+    setDetailLevel("medium");
+    setOutputFormat("phases_table");
     setOutput("");
     setDegradedMessage(null);
     setCallMetadata(null);
@@ -128,23 +162,85 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
           </p>
         </header>
 
-        <section className="space-y-3">
-          <label htmlFor="summary" className="block text-sm font-medium text-gray-300">
-            Meeting Summary / Project Requirements
-          </label>
-          <textarea
-            id="summary"
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            rows={8}
-            disabled={status === "streaming"}
-            placeholder="Paste your client meeting notes or project requirements here..."
-            className="w-full rounded-lg bg-gray-900 border border-gray-700 px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none"
-          />
+        <section className="space-y-4">
+          <div className="space-y-3">
+            <label htmlFor="description" className="block text-sm font-medium text-gray-300">
+              Description
+            </label>
+            <textarea
+              id="description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={6}
+              disabled={status === "streaming"}
+              placeholder="Describe the project you want to estimate..."
+              className="w-full rounded-lg bg-gray-900 border border-gray-700 px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none"
+            />
+            <div className="flex justify-between text-xs text-gray-500">
+              <span>{description.length < 20 ? `Minimum ${20 - description.length} more characters` : "\u00A0"}</span>
+              <span className={description.length > 2000 ? "text-red-400" : ""}>
+                {description.length}/2000
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <label htmlFor="projectType" className="block text-sm font-medium text-gray-300">
+                Project Type
+              </label>
+              <select
+                id="projectType"
+                value={projectType}
+                onChange={(e) => setProjectType(e.target.value as ProjectType)}
+                disabled={status === "streaming"}
+                className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+              >
+                {PROJECT_TYPES.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="detailLevel" className="block text-sm font-medium text-gray-300">
+                Detail Level
+              </label>
+              <select
+                id="detailLevel"
+                value={detailLevel}
+                onChange={(e) => setDetailLevel(e.target.value as DetailLevel)}
+                disabled={status === "streaming"}
+                className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+              >
+                {DETAIL_LEVELS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="outputFormat" className="block text-sm font-medium text-gray-300">
+                Output Format
+              </label>
+              <select
+                id="outputFormat"
+                value={outputFormat}
+                onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
+                disabled={status === "streaming"}
+                className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+              >
+                {OUTPUT_FORMATS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="flex gap-3 flex-wrap">
             <button
               onClick={handleGenerate}
-              disabled={!summary.trim() || status === "streaming"}
+              disabled={!isFormValid || status === "streaming"}
               className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors"
             >
               {status === "streaming" ? "Generating..." : "Generate Estimation"}
@@ -239,8 +335,8 @@ function LastCallSection({ metadata }: { metadata: CallMetadata | null }) {
           <div className="space-y-2">
             <MetricRow label="Provider" value={metadata.provider} />
             <MetricRow label="Model" value={metadata.model} />
-            <MetricRow label="Input tokens" value={metadata.inputTokens > 0 ? metadata.inputTokens.toLocaleString() : "—"} />
-            <MetricRow label="Output tokens" value={metadata.outputTokens > 0 ? metadata.outputTokens.toLocaleString() : "—"} />
+            <MetricRow label="Input tokens" value={metadata.inputTokens > 0 ? metadata.inputTokens.toLocaleString() : "\u2014"} />
+            <MetricRow label="Output tokens" value={metadata.outputTokens > 0 ? metadata.outputTokens.toLocaleString() : "\u2014"} />
             <MetricRow label="Duration" value={`${(metadata.durationMs / 1000).toFixed(2)}s`} />
           </div>
         )}

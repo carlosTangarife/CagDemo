@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using CagDemo.Abstractions;
+using CagDemo.Features.Estimation;
 using CagDemo.Infrastructure;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
@@ -35,11 +36,11 @@ public class CachedEstimationService : IEstimationService
     }
 
     public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
-        string meetingSummary,
+        EstimationRequest request,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        string key = BuildKey(meetingSummary, cacheContext, _modelFingerprint);
+        string key = BuildKey(request, cacheContext, _modelFingerprint);
 
         string? cached = await TryGetAsync(key, cancellationToken);
         if (cached is not null)
@@ -57,7 +58,7 @@ public class CachedEstimationService : IEstimationService
         _logger.LogInformation("[Cache] MISS {Key}", key);
         var buffer = new StringBuilder();
 
-        await foreach (EstimationUpdate update in _inner.EstimateProjectStreamAsync(meetingSummary, cacheContext, cancellationToken))
+        await foreach (EstimationUpdate update in _inner.EstimateProjectStreamAsync(request, cacheContext, cancellationToken))
         {
             if (update.Text is not null)
             {
@@ -103,11 +104,12 @@ public class CachedEstimationService : IEstimationService
         }
     }
 
-    private static string BuildKey(string summary, string context, string modelFingerprint)
+    private static string BuildKey(EstimationRequest request, string context, string modelFingerprint)
     {
-        string summaryHash = Hash64(summary.Trim().ToLowerInvariant());
+        string requestString = $"{request.Description}|{request.ProjectType}|{request.DetailLevel}|{request.OutputFormat}";
+        string requestHash = Hash64(requestString.ToLowerInvariant());
         string contextHash = Hash64(context);
-        return $"estimation:{summaryHash}:{contextHash}:{modelFingerprint}";
+        return $"estimation:{requestHash}:{contextHash}:{modelFingerprint}";
     }
 
     private static string Hash64(string input)

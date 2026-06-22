@@ -56,8 +56,11 @@ public static class GuardrailExtensions
         string userContent = File.Exists(Path.Combine(templatesDir, "user.j2"))
             ? File.ReadAllText(Path.Combine(templatesDir, "user.j2"))
             : string.Empty;
+        string examplesContent = File.Exists(Path.Combine(templatesDir, "examples.j2"))
+            ? File.ReadAllText(Path.Combine(templatesDir, "examples.j2"))
+            : string.Empty;
 
-        string raw = $"{provider}|{model}|{version}|{systemContent}|{userContent}";
+        string raw = $"{provider}|{model}|{version}|{systemContent}|{userContent}|{examplesContent}";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash)[..8];
     }

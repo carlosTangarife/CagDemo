@@ -1,9 +1,11 @@
+using CagDemo.Features.Estimation;
+
 namespace CagDemo.Abstractions;
 
 public interface IEstimationService
 {
     IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
-        string meetingSummary,
+        EstimationRequest request,
         string cacheContext,
         CancellationToken cancellationToken = default);
 }

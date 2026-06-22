@@ -1,3 +1,5 @@
+using CagDemo.Features.Estimation;
+
 namespace CagDemo.Abstractions;
 
 public interface ITemplateRenderer
@@ -5,6 +7,6 @@ public interface ITemplateRenderer
     Task<(string SystemPrompt, string UserPrompt)> RenderPromptsAsync(
         string version,
         string cacheContext,
-        string meetingSummary,
+        EstimationRequest request,
         CancellationToken cancellationToken = default);
 }

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using CagDemo.Abstractions;
 using CagDemo.Infrastructure.Ai;
@@ -20,7 +21,10 @@ public class EstimationEndpoint : IEndpoint
     }
 
     private static async Task HandleAsync(
-        string meetingSummary,
+        string description,
+        ProjectType projectType,
+        DetailLevel detailLevel,
+        OutputFormat outputFormat,
         IEstimationService estimation,
         ICacheService cache,
         IMetricsRecorder metrics,
@@ -29,12 +33,28 @@ public class EstimationEndpoint : IEndpoint
         ILogger<EstimationEndpoint> logger,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(meetingSummary))
+        if (string.IsNullOrWhiteSpace(description))
         {
             response.StatusCode = StatusCodes.Status400BadRequest;
+            await response.WriteAsync("{\"error\":\"description is required\"}", ct);
             return;
         }
 
+        if (description.Length < 20)
+        {
+            response.StatusCode = StatusCodes.Status400BadRequest;
+            await response.WriteAsync("{\"error\":\"description must be at least 20 characters\"}", ct);
+            return;
+        }
+
+        if (description.Length > 2000)
+        {
+            response.StatusCode = StatusCodes.Status400BadRequest;
+            await response.WriteAsync("{\"error\":\"description must not exceed 2000 characters\"}", ct);
+            return;
+        }
+
+        var request = new EstimationRequest(description, projectType, detailLevel, outputFormat);
         string cacheContext = await cache.GetConsolidatedCacheAsync();
 
         response.ContentType = "text/event-stream";
@@ -48,7 +68,7 @@ public class EstimationEndpoint : IEndpoint
 
         try
         {
-            await foreach (EstimationUpdate update in estimation.EstimateProjectStreamAsync(meetingSummary, cacheContext, ct))
+            await foreach (EstimationUpdate update in estimation.EstimateProjectStreamAsync(request, cacheContext, ct))
             {
                 switch (update)
                 {
