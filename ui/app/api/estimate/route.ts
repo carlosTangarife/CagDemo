@@ -9,27 +9,6 @@ export async function GET(request: NextRequest): Promise<Response> {
   const detailLevel = request.nextUrl.searchParams.get('detailLevel') ?? '';
   const outputFormat = request.nextUrl.searchParams.get('outputFormat') ?? '';
 
-  if (!description.trim()) {
-    return new Response('data: {"error":"description is required"}\n\n', {
-      status: 400,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
-  }
-
-  if (description.length < 20) {
-    return new Response('data: {"error":"description must be at least 20 characters"}\n\n', {
-      status: 400,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
-  }
-
-  if (!projectType || !detailLevel || !outputFormat) {
-    return new Response('data: {"error":"projectType, detailLevel, and outputFormat are required"}\n\n', {
-      status: 400,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
-  }
-
   const backendUrl = new URL('/estimate', BACKEND_URL);
   backendUrl.searchParams.set('description', description);
   backendUrl.searchParams.set('projectType', projectType);

@@ -53,15 +53,15 @@
                 },
                 {
                   "key": "projectType",
-                  "value": "web_saas"
+                  "value": "WebSaaS"
                 },
                 {
                   "key": "detailLevel",
-                  "value": "detailed"
+                  "value": "Detailed"
                 },
                 {
                   "key": "outputFormat",
-                  "value": "phases_table"
+                  "value": "PhasesTable"
                 }
               ]
             },

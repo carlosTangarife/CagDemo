@@ -7,22 +7,22 @@ import type { Components } from "react-markdown";
 import type { CallMetadata, ContextData, Status, ProjectType, DetailLevel, OutputFormat } from "@/types";
 
 const PROJECT_TYPES: { value: ProjectType; label: string }[] = [
-  { value: "mobile_app", label: "Mobile App" },
-  { value: "web_saas", label: "Web SaaS" },
-  { value: "internal_tool", label: "Internal Tool" },
-  { value: "data_pipeline", label: "Data Pipeline" },
+  { value: "MobileApp", label: "Mobile App" },
+  { value: "WebSaaS", label: "Web SaaS" },
+  { value: "InternalTool", label: "Internal Tool" },
+  { value: "DataPipeline", label: "Data Pipeline" },
 ];
 
 const DETAIL_LEVELS: { value: DetailLevel; label: string }[] = [
-  { value: "summary", label: "Summary" },
-  { value: "medium", label: "Medium" },
-  { value: "detailed", label: "Detailed" },
+  { value: "Summary", label: "Summary" },
+  { value: "Medium", label: "Medium" },
+  { value: "Detailed", label: "Detailed" },
 ];
 
 const OUTPUT_FORMATS: { value: OutputFormat; label: string }[] = [
-  { value: "phases_table", label: "Phases Table" },
-  { value: "line_items", label: "Line Items" },
-  { value: "narrative", label: "Narrative" },
+  { value: "PhasesTable", label: "Phases Table" },
+  { value: "LineItems", label: "Line Items" },
+  { value: "Narrative", label: "Narrative" },
 ];
 
 const markdownComponents: Components = {
@@ -64,16 +64,19 @@ interface EstimatorClientProps {
 
 export function EstimatorClient({ initialContext }: EstimatorClientProps) {
   const [description, setDescription] = useState("");
-  const [projectType, setProjectType] = useState<ProjectType>("mobile_app");
-  const [detailLevel, setDetailLevel] = useState<DetailLevel>("medium");
-  const [outputFormat, setOutputFormat] = useState<OutputFormat>("phases_table");
+  const [projectType, setProjectType] = useState<ProjectType>("MobileApp");
+  const [detailLevel, setDetailLevel] = useState<DetailLevel>("Medium");
+  const [outputFormat, setOutputFormat] = useState<OutputFormat>("PhasesTable");
   const [output, setOutput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [degradedMessage, setDegradedMessage] = useState<string | null>(null);
   const [callMetadata, setCallMetadata] = useState<CallMetadata | null>(null);
   const esRef = useRef<EventSource | null>(null);
 
-  const isFormValid = description.trim().length >= 20 && description.trim().length <= 2000;
+  const MIN_DESC = 20;
+  const MAX_DESC = 2000;
+  const descLen = description.trim().length;
+  const isFormValid = descLen >= MIN_DESC && descLen <= MAX_DESC;
 
   const handleGenerate = useCallback(() => {
     if (!isFormValid || status === "streaming") {
@@ -143,9 +146,9 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
   const handleReset = useCallback(() => {
     esRef.current?.close();
     setDescription("");
-    setProjectType("mobile_app");
-    setDetailLevel("medium");
-    setOutputFormat("phases_table");
+    setProjectType("MobileApp");
+    setDetailLevel("Medium");
+    setOutputFormat("PhasesTable");
     setOutput("");
     setDegradedMessage(null);
     setCallMetadata(null);
@@ -177,9 +180,9 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
               className="w-full rounded-lg bg-gray-900 border border-gray-700 px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none"
             />
             <div className="flex justify-between text-xs text-gray-500">
-              <span>{description.length < 20 ? `Minimum ${20 - description.length} more characters` : "\u00A0"}</span>
-              <span className={description.length > 2000 ? "text-red-400" : ""}>
-                {description.length}/2000
+              <span>{descLen < MIN_DESC ? `Minimum ${MIN_DESC - descLen} more characters` : "\u00A0"}</span>
+              <span className={descLen > MAX_DESC ? "text-red-400" : ""}>
+                {descLen}/{MAX_DESC}
               </span>
             </div>
           </div>

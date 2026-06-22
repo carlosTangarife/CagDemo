@@ -10,12 +10,10 @@ public class ScribanTemplateRenderer : ITemplateRenderer
 {
     private readonly string _templatesRoot;
     private readonly ConcurrentDictionary<(string Version, string Name), Template> _cache = new();
-    private readonly Lazy<Task<string>> _examples;
 
     public ScribanTemplateRenderer(IWebHostEnvironment env)
     {
         _templatesRoot = Path.Combine(env.ContentRootPath, "Templates");
-        _examples = new Lazy<Task<string>>(() => LoadExamplesAsync(env.ContentRootPath));
     }
 
     public async Task<(string SystemPrompt, string UserPrompt)> RenderPromptsAsync(
@@ -24,7 +22,7 @@ public class ScribanTemplateRenderer : ITemplateRenderer
         EstimationRequest request,
         CancellationToken cancellationToken = default)
     {
-        string examplesContext = await _examples.Value;
+        string examplesContext = await LoadExamplesAsync(version, cancellationToken);
         Template systemTemplate = GetOrParseTemplate(version, "system.j2");
         Template userTemplate = GetOrParseTemplate(version, "user.j2");
 
@@ -32,9 +30,9 @@ public class ScribanTemplateRenderer : ITemplateRenderer
         {
             ["cacheContext"] = cacheContext,
             ["description"] = request.Description,
-            ["project_type"] = request.ProjectType.ToString(),
-            ["detail_level"] = request.DetailLevel.ToString(),
-            ["output_format"] = request.OutputFormat.ToString(),
+            ["project_type"] = ToSnakeCase(request.ProjectType.ToString()),
+            ["detail_level"] = ToSnakeCase(request.DetailLevel.ToString()),
+            ["output_format"] = ToSnakeCase(request.OutputFormat.ToString()),
             ["examplesContext"] = examplesContext
         };
 
@@ -44,15 +42,15 @@ public class ScribanTemplateRenderer : ITemplateRenderer
         return (systemPrompt, userPrompt);
     }
 
-    private static async Task<string> LoadExamplesAsync(string contentRootPath)
+    private async Task<string> LoadExamplesAsync(string version, CancellationToken ct)
     {
-        string examplesPath = Path.Combine(contentRootPath, "Templates", "v2", "examples.j2");
-        if (!File.Exists(examplesPath))
+        string path = Path.Combine(_templatesRoot, version, "examples.j2");
+        if (!File.Exists(path))
         {
             return string.Empty;
         }
 
-        return await File.ReadAllTextAsync(examplesPath);
+        return await File.ReadAllTextAsync(path, ct);
     }
 
     private Template GetOrParseTemplate(string version, string fileName)
@@ -70,5 +68,16 @@ public class ScribanTemplateRenderer : ITemplateRenderer
             string content = File.ReadAllText(path);
             return Template.Parse(content);
         });
+    }
+
+    internal static string ToSnakeCase(string pascalCase)
+    {
+        return string.Concat(
+            pascalCase.Select((c, i) =>
+                i > 0 && i < pascalCase.Length - 1 && char.IsUpper(c)
+                && (char.IsLower(pascalCase[i - 1])
+                    || char.IsLower(pascalCase[i + 1]))
+                    ? "_" + char.ToLowerInvariant(c)
+                    : char.ToLowerInvariant(c).ToString()));
     }
 }

@@ -33,14 +33,17 @@ Stream response to browser in real-time (word by word via SSE)
 
 ```
 root/
-├── backend/              ← .NET 8 Minimal API (main code)
-│   ├── Features/         ← one folder per use case (VSA slices)
-│   │   └── Estimation/   ← EstimationEndpoint.cs, SseWriter.cs, EstimationRequest.cs
-│   ├── Infrastructure/   ← cross-cutting: AI, cache, guardrails, resilience, telemetry, pricing, metrics
-│   ├── Abstractions/     ← interfaces + shared records (IEstimationService, IMetricsRecorder, CallMetadata)
-│   ├── Extensions/       ← DI extension methods (LLM, guardrails, observability, endpoints)
-│   ├── Cache/            ← *.md files = reference examples injected into every prompt
-│   └── Templates/        ← system_prompt.md ({cacheContext} is replaced at runtime)
+├── backend/                            ← .NET 8 backend
+│   ├── src/CagDemo.Api/                ← Minimal API (main code)
+│   │   ├── Features/         ← one folder per use case (VSA slices)
+│   │   ├── Infrastructure/   ← cross-cutting: AI, cache, guardrails, resilience, telemetry, pricing, metrics
+│   │   ├── Abstractions/     ← interfaces + shared records
+│   │   ├── Extensions/       ← DI extension methods
+│   │   ├── Cache/            ← *.md reference examples injected into every prompt
+│   │   └── Templates/        ← Scriban templates for system prompt, user prompt, few-shots
+│   ├── tests/CagDemo.Tests/            ← xUnit + NSubstitute tests
+│   ├── Directory.Packages.props        ← Central NuGet package versions
+│   └── docker-compose.yml              ← Redis + Aspire Dashboard
 ├── ui/                   ← Next.js 16 frontend
 └── .claude/              ← AI assistant context files (this repo's AI instructions)
 ```
@@ -54,10 +57,14 @@ root/
 cd backend && docker compose up -d      # starts Redis + Aspire Dashboard
 
 # Backend
-cd backend && dotnet build
-cd backend && dotnet run                # API at http://localhost:5000
+cd backend && dotnet build src/CagDemo.Api/CagDemo.csproj
+cd backend && dotnet run --project src/CagDemo.Api/CagDemo.csproj
+                                        # API at http://localhost:5000
                                         # Swagger at http://localhost:5000/swagger (dev only)
                                         # Observability UI at http://localhost:18888
+
+# Tests
+cd backend && dotnet test tests/CagDemo.Tests/CagDemo.Tests.csproj
 
 # Frontend
 cd ui && npm run dev                    # dev server at http://localhost:3000
@@ -101,7 +108,7 @@ For a small, curated set of examples (<20 files), injecting everything into ever
 
 - **All code and documentation must be in English.**
 - **Always use `{}` for every conditional and loop body**, even single-line ones.
-- **Postman collection** (`backend/CagDemo.postman_collection.json`) must be kept in sync with the API — update it whenever an endpoint is added, modified, or removed.
+- **Postman collection** (`backend/src/CagDemo.Api/CagDemo.postman_collection.json`) must be kept in sync with the API — update it whenever an endpoint is added, modified, or removed.
 - **Never set `Version` on a `<PackageReference>`** in the `.csproj` — `Directory.Packages.props` is the single source of truth.
 - **API keys must never be committed** — use `appsettings.Development.json` (git-ignored) or environment variables.
 
@@ -111,7 +118,7 @@ For a small, curated set of examples (<20 files), injecting everything into ever
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/estimate?meetingSummary=...` | Main SSE stream — yields text chunks, then metadata, then done |
+| GET | `/estimate?description=&projectType=&detailLevel=&outputFormat=` | Main SSE stream — yields text chunks, then metadata, then done |
 | GET | `/estimation-context` | JSON: `{ systemPrompt, cacheFiles: [{name, content}] }` for UI sidebar |
 | GET | `/health` | Health check |
 | GET | `/swagger` | Swagger UI (Development only) |
@@ -136,7 +143,7 @@ data: {"error":"All configured LLM providers failed."}
 ## Common AI Tasks — Quick Reference
 
 ### Add a new LLM provider
-1. Add NuGet package to `CagDemo.csproj` + version in `Directory.Packages.props`
+1. Add NuGet package to `src/CagDemo.Api/CagDemo.csproj` + version in `Directory.Packages.props`
 2. Add `ProviderSettings` property to `Infrastructure/Ai/LlmSettings.cs` (with `PricePerMillionInputTokens` and `PricePerMillionOutputTokens`)
 3. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs` — wrap the `IChatClient` with `.UseLogging().UseOpenTelemetry()` via `ChatClientBuilder`
 4. Add pricing config under the provider in `appsettings.json`

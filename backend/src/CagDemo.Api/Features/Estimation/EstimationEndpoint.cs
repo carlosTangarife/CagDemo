@@ -33,24 +33,21 @@ public class EstimationEndpoint : IEndpoint
         ILogger<EstimationEndpoint> logger,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(description))
+        description = description?.Trim() ?? string.Empty;
+
+        if (description.Length < EstimationDefaults.MinDescriptionLength)
         {
             response.StatusCode = StatusCodes.Status400BadRequest;
-            await response.WriteAsync("{\"error\":\"description is required\"}", ct);
+            await response.WriteAsync(
+                $$"""{"error":"description must be at least {{EstimationDefaults.MinDescriptionLength}} characters"}""", ct);
             return;
         }
 
-        if (description.Length < 20)
+        if (description.Length > EstimationDefaults.MaxDescriptionLength)
         {
             response.StatusCode = StatusCodes.Status400BadRequest;
-            await response.WriteAsync("{\"error\":\"description must be at least 20 characters\"}", ct);
-            return;
-        }
-
-        if (description.Length > 2000)
-        {
-            response.StatusCode = StatusCodes.Status400BadRequest;
-            await response.WriteAsync("{\"error\":\"description must not exceed 2000 characters\"}", ct);
+            await response.WriteAsync(
+                $$"""{"error":"description must not exceed {{EstimationDefaults.MaxDescriptionLength}} characters"}""", ct);
             return;
         }
 

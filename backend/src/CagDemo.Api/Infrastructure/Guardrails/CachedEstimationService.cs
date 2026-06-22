@@ -106,13 +106,12 @@ public class CachedEstimationService : IEstimationService
 
     private static string BuildKey(EstimationRequest request, string context, string modelFingerprint)
     {
-        string requestString = $"{request.Description}|{request.ProjectType}|{request.DetailLevel}|{request.OutputFormat}";
-        string requestHash = Hash64(requestString.ToLowerInvariant());
-        string contextHash = Hash64(context);
+        string requestHash = ComputeSha256Hex(request.ToCacheKey());
+        string contextHash = ComputeSha256Hex(context);
         return $"estimation:{requestHash}:{contextHash}:{modelFingerprint}";
     }
 
-    private static string Hash64(string input)
+    private static string ComputeSha256Hex(string input)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(hash);
