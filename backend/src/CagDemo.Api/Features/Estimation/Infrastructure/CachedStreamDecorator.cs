@@ -8,20 +8,20 @@ using Microsoft.Extensions.Logging;
 
 namespace CagDemo.Features.Estimation.Infrastructure;
 
-public class CachedEstimationService : IEstimationService
+public class CachedStreamDecorator : IEstimationService
 {
     private readonly IEstimationService _inner;
     private readonly IDistributedCache _cache;
     private readonly int _ttlSeconds;
-    private readonly ILogger<CachedEstimationService> _logger;
+    private readonly ILogger<CachedStreamDecorator> _logger;
     private readonly IMetricsRecorder _metrics;
     private readonly string _modelFingerprint;
 
-    public CachedEstimationService(
+    public CachedStreamDecorator(
         IEstimationService inner,
         IDistributedCache cache,
         int ttlSeconds,
-        ILogger<CachedEstimationService> logger,
+        ILogger<CachedStreamDecorator> logger,
         IMetricsRecorder metrics,
         string modelFingerprint)
     {
@@ -34,7 +34,7 @@ public class CachedEstimationService : IEstimationService
         _logger.LogInformation("[Cache] Model fingerprint: {Fingerprint}", _modelFingerprint);
     }
 
-    public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
+    public async IAsyncEnumerable<EstimationUpdate> ExecuteAsync(
         EstimationRequest request,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -57,7 +57,7 @@ public class CachedEstimationService : IEstimationService
         _logger.LogInformation("[Cache] MISS {Key}", key);
         var buffer = new StringBuilder();
 
-        await foreach (EstimationUpdate update in _inner.EstimateProjectStreamAsync(request, cacheContext, cancellationToken))
+        await foreach (EstimationUpdate update in _inner.ExecuteAsync(request, cacheContext, cancellationToken))
         {
             if (update.Text is not null)
             {

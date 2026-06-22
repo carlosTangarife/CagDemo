@@ -68,8 +68,8 @@ Program.cs
 
 **The decorator chain (registered in GuardrailExtensions):**
 ```
-CachedEstimationService        ← outermost (cache check)
-  └── ResilientEstimationService   ← middleware (provider failover)
+CachedStreamDecorator        ← outermost (cache check)
+  └── ProviderFailoverPipeline   ← middleware (provider failover)
        └── AiEstimationService     ← innermost (LLM call, keyed by provider name)
 ```
 

@@ -61,8 +61,8 @@ backend/
 
 ```
 IEstimationService (what endpoints see)
-    └── CachedEstimationService       ← Redis KV cache + metrics
-            └── ResilientEstimationService  ← Provider failover
+    └── CachedStreamDecorator       ← Redis KV cache + metrics
+            └── ProviderFailoverPipeline  ← Provider failover
                     ├── AiEstimationService("gemini")   ← primary
                     ├── AiEstimationService("openai")   ← secondary
                     └── AiEstimationService("anthropic") ← tertiary

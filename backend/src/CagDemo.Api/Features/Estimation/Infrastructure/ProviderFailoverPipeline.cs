@@ -11,20 +11,20 @@ using Microsoft.Extensions.Options;
 
 namespace CagDemo.Features.Estimation.Infrastructure;
 
-public class ResilientEstimationService : IEstimationService
+public class ProviderFailoverPipeline : IEstimationService
 {
     private readonly (IEstimationService Service, string Name)[] _providers;
-    private readonly ILogger<ResilientEstimationService> _logger;
+    private readonly ILogger<ProviderFailoverPipeline> _logger;
     private readonly IErrorClassifier _classifier;
     private readonly IBackoffStrategy _backoff;
     private readonly int _maxRetriesPerProvider;
 
-    public ResilientEstimationService(
+    public ProviderFailoverPipeline(
         IOptions<LlmSettings> options,
         IServiceProvider sp,
         IErrorClassifier classifier,
         IBackoffStrategy backoff,
-        ILogger<ResilientEstimationService> logger)
+        ILogger<ProviderFailoverPipeline> logger)
     {
         _logger = logger;
         _classifier = classifier;
@@ -51,7 +51,7 @@ public class ResilientEstimationService : IEstimationService
         _providers = [.. providers];
     }
 
-    public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
+    public async IAsyncEnumerable<EstimationUpdate> ExecuteAsync(
         EstimationRequest request,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -133,7 +133,7 @@ public class ResilientEstimationService : IEstimationService
 
             try
             {
-                await foreach (EstimationUpdate update in service.EstimateProjectStreamAsync(request, cacheContext, ct))
+                await foreach (EstimationUpdate update in service.ExecuteAsync(request, cacheContext, ct))
                 {
                     await writer.WriteAsync(update, ct);
                 }

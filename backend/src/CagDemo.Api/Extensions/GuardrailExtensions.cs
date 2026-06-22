@@ -23,11 +23,11 @@ public static class GuardrailExtensions
         });
 
         services.AddSingleton<IEstimationService>(sp =>
-            new CachedEstimationService(
-                sp.GetRequiredService<ResilientEstimationService>(),
+            new CachedStreamDecorator(
+                sp.GetRequiredService<ProviderFailoverPipeline>(),
                 sp.GetRequiredService<IDistributedCache>(),
                 redis.TtlSeconds,
-                sp.GetRequiredService<ILogger<CachedEstimationService>>(),
+                sp.GetRequiredService<ILogger<CachedStreamDecorator>>(),
                 sp.GetRequiredService<IMetricsRecorder>(),
                 fingerprint));
 

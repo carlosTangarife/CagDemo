@@ -34,7 +34,7 @@ public static class LlmExtensions
 
         services.AddSingleton<IErrorClassifier, HttpErrorClassifier>();
         services.AddSingleton<IBackoffStrategy>(_ => new ExponentialBackoffStrategy(settings.Resilience.InitialRetryDelayMs));
-        services.AddSingleton<ResilientEstimationService>();
+        services.AddSingleton<ProviderFailoverPipeline>();
 
         return services;
     }

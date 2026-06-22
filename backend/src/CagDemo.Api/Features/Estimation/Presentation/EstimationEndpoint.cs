@@ -66,7 +66,7 @@ public class EstimationEndpoint : IEndpoint
 
         try
         {
-            await foreach (EstimationUpdate update in estimation.EstimateProjectStreamAsync(request, cacheContext, ct))
+            await foreach (EstimationUpdate update in estimation.ExecuteAsync(request, cacheContext, ct))
             {
                 switch (update)
                 {

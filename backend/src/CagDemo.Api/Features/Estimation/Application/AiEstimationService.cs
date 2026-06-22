@@ -30,7 +30,7 @@ public class AiEstimationService : IEstimationService
         _model = model;
     }
 
-    public async IAsyncEnumerable<EstimationUpdate> EstimateProjectStreamAsync(
+    public async IAsyncEnumerable<EstimationUpdate> ExecuteAsync(
         EstimationRequest request,
         string cacheContext,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)

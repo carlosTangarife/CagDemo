@@ -99,13 +99,13 @@ Dependencies flow inward: `Presentation → Application → Domain`. `Infrastruc
 ### Why the Decorator Pattern for Services?
 
 The `IEstimationService` decorator chain (Cache → Resilience → AI) separates concerns cleanly:
-- `CachedEstimationService` knows about Redis; nothing else does
-- `ResilientEstimationService` knows about failover; nothing else does
+- `CachedStreamDecorator` knows about Redis; nothing else does
+- `ProviderFailoverPipeline` knows about failover; nothing else does
 - `AiEstimationService` knows about LLMs; nothing else does
 
 Each layer is independently testable and replaceable. `EstimationEndpoint` only sees `IEstimationService`.
 
-**Important DI detail:** `ResilientEstimationService` is registered as its **concrete type only** (not as `IEstimationService`). This avoids circular resolution when `GuardrailExtensions` resolves it to wrap it in `CachedEstimationService`.
+**Important DI detail:** `ProviderFailoverPipeline` is registered as its **concrete type only** (not as `IEstimationService`). This avoids circular resolution when `GuardrailExtensions` resolves it to wrap it in `CachedStreamDecorator`.
 
 ### Why `EstimationUpdate` instead of `string`?
 

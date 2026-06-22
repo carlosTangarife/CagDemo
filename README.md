@@ -12,12 +12,12 @@ The core technique is **Cache-Augmented Generation (CAG)**: a set of past estima
 User pastes meeting summary via ?meetingSummary= query param
         │
         ▼
-  CachedEstimationService
+  CachedStreamDecorator
     ├─ HIT  → return cached response from Redis immediately
-    └─ MISS → forward to ResilientEstimationService
+    └─ MISS → forward to ProviderFailoverPipeline
                   │
                   ▼
-           ResilientEstimationService
+           ProviderFailoverPipeline
              ├─ Retry per provider (3 attempts)
              └─ Failover chain: LmStudio → Gemini → OpenAI → Anthropic
                   │
@@ -39,7 +39,7 @@ User pastes meeting summary via ?meetingSummary= query param
 | Template engine | Scriban 7.2.4 (`ITemplateRenderer`) | Renders versioned `.j2` prompt templates with conditional support |
 | Prompt versioning | `Templates/v1/` directory (`PromptVersion` in config) | Enables switching prompt versions at runtime |
 | CAG context | `Cache/*.md` (static markdown examples) | Anchors LLM output to historical format and pricing |
-| Cache | Redis via `CachedEstimationService` | KV cache keyed by `sha256(summary):sha256(context):modelFingerprint` |
+| Cache | Redis via `CachedStreamDecorator` | KV cache keyed by `sha256(summary):sha256(context):modelFingerprint` |
 | Model fingerprint | SHA256 of `provider|model|version|templateContent` | Invalidates cache when prompt or model changes |
 | Resiliency | Retry + failover chain | Retries per provider (3×), falls through providers |
 | Telemetry | OpenTelemetry + Aspire Dashboard | 11 metrics, traces, logs |
