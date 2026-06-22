@@ -55,6 +55,9 @@ Namespaces **must** match folder paths exactly:
 - No `Version` on `<PackageReference>` — use `Directory.Packages.props`
 - No secrets in `appsettings.json` — use `appsettings.Development.json` (gitignored)
 - Use `InternalsVisibleTo` for test-only access (e.g., `ToSnakeCase`)
+- Use **FluentValidation** for all input validation — never manual `if` blocks in endpoints
+- Validators live in `Features/{Name}/Application/{Model}Validator.cs`
+- Register via `AddValidatorsFromAssemblyContaining` in `Program.cs` (auto-scans assembly)
 
 ## Dependency Injection Architecture
 

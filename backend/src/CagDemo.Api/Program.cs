@@ -1,6 +1,8 @@
 using System.Reflection;
 using CagDemo.Extensions;
+using CagDemo.Features.Estimation.Application;
 using CagDemo.Features.Estimation.Domain;
+using FluentValidation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +20,7 @@ builder.Services.AddSwaggerGen();
 builder.AddObservability();
 builder.Services.AddLlmServices(builder.Configuration);
 builder.Services.AddGuardrails(builder.Configuration);
+builder.Services.AddValidatorsFromAssemblyContaining<EstimationRequestValidator>();
 builder.Services.AddEndpoints(Assembly.GetExecutingAssembly());
 
 var app = builder.Build();

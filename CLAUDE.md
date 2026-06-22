@@ -188,6 +188,13 @@ Edit `Templates/v2/system.j2`. The `{cacheContext}` placeholder is replaced at r
 2. Add the corresponding method to `Infrastructure/IMetricsRecorder.cs` and implement in `Infrastructure/MetricsRecorder.cs`
 3. Instrument the call site by injecting `IMetricsRecorder` — never reference `Telemetry` statically outside `MetricsRecorder`
 
+### Add input validation (FluentValidation)
+1. Add a validator class in `Features/{Name}/Application/{Model}Validator.cs` extending `AbstractValidator<T>`
+2. No DI registration needed — `Program.cs` auto-scans via `AddValidatorsFromAssemblyContaining<EstimationRequestValidator>()`
+3. Inject `IValidator<T>` into the endpoint or application service
+4. See `Features/Estimation/Application/EstimationRequestValidator.cs` for the pattern
+5. Always preserve the exact error message format the front-end expects (use `.WithMessage()`)
+
 ---
 
 ## Infrastructure

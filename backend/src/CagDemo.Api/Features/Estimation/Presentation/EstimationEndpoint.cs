@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using CagDemo.Features.Estimation.Application;
 using CagDemo.Features.Estimation.Domain;
 using CagDemo.Features.Estimation.Infrastructure;
 using CagDemo.Framework;
 using CagDemo.Infrastructure;
 using CagDemo.Infrastructure.Cache;
+using FluentValidation;
 using Microsoft.Extensions.Logging;
 
 namespace CagDemo.Features.Estimation.Presentation;
@@ -30,29 +32,21 @@ public class EstimationEndpoint : IEndpoint
         ICacheService cache,
         IMetricsRecorder metrics,
         IPricingService pricing,
+        IValidator<EstimationRequest> validator,
         HttpResponse response,
         ILogger<EstimationEndpoint> logger,
         CancellationToken ct)
     {
         description = description?.Trim() ?? string.Empty;
-
-        if (description.Length < EstimationDefaults.MinDescriptionLength)
-        {
-            response.StatusCode = StatusCodes.Status400BadRequest;
-            await response.WriteAsync(
-                $$"""{"error":"description must be at least {{EstimationDefaults.MinDescriptionLength}} characters"}""", ct);
-            return;
-        }
-
-        if (description.Length > EstimationDefaults.MaxDescriptionLength)
-        {
-            response.StatusCode = StatusCodes.Status400BadRequest;
-            await response.WriteAsync(
-                $$"""{"error":"description must not exceed {{EstimationDefaults.MaxDescriptionLength}} characters"}""", ct);
-            return;
-        }
-
         var request = new EstimationRequest(description, projectType, detailLevel, outputFormat);
+
+        var validationResult = validator.Validate(request);
+        if (!validationResult.IsValid)
+        {
+            response.StatusCode = StatusCodes.Status400BadRequest;
+            await response.WriteAsJsonAsync(new { error = validationResult.Errors[0].ErrorMessage }, ct);
+            return;
+        }
         string cacheContext = await cache.GetConsolidatedCacheAsync();
 
         response.ContentType = "text/event-stream";
