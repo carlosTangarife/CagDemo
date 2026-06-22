@@ -1,4 +1,4 @@
-namespace CagDemo.Abstractions;
+namespace CagDemo.Features.Estimation.Domain;
 
 public record CallMetadata(
     string Provider,

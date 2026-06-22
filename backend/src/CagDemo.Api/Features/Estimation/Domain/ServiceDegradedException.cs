@@ -1,4 +1,4 @@
-namespace CagDemo.Infrastructure.Resilience;
+namespace CagDemo.Features.Estimation.Domain;
 
 public sealed class ServiceDegradedException : Exception
 {

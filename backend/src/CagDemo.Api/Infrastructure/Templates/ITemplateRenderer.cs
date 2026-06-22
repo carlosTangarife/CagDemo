@@ -1,6 +1,6 @@
-using CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
 
-namespace CagDemo.Abstractions;
+namespace CagDemo.Infrastructure.Templates;
 
 public interface ITemplateRenderer
 {

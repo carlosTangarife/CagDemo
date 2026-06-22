@@ -1,4 +1,4 @@
-namespace CagDemo.Abstractions;
+namespace CagDemo.Framework;
 
 public interface IEndpoint
 {

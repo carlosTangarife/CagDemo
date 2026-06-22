@@ -1,4 +1,4 @@
-namespace CagDemo.Infrastructure.Guardrails;
+namespace CagDemo.Infrastructure.Cache;
 
 public class RedisSettings
 {

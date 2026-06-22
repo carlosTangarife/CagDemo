@@ -35,17 +35,20 @@ Stream response to browser in real-time (word by word via SSE)
 root/
 ├── backend/                            ← .NET 8 backend
 │   ├── src/CagDemo.Api/                ← Minimal API (main code)
-│   │   ├── Features/         ← one folder per use case (VSA slices)
-│   │   ├── Infrastructure/   ← cross-cutting: AI, cache, guardrails, resilience, telemetry, pricing, metrics
-│   │   ├── Abstractions/     ← interfaces + shared records
-│   │   ├── Extensions/       ← DI extension methods
+│   │   ├── Features/         ← VSA slices (one per use case)
+│   │   │   ├── Estimation/   ← {Domain, Application, Infrastructure, Presentation}
+│   │   │   ├── Context/      ← {Presentation}
+│   │   │   └── Health/       ← {Presentation}
+│   │   ├── Infrastructure/   ← cross-cutting: AI, cache, resilience, telemetry, templates
+│   │   ├── Framework/        ← shared framework abstractions (IEndpoint)
+│   │   ├── Extensions/       ← DI extension methods (endpoint scanner, observability)
 │   │   ├── Cache/            ← *.md reference examples injected into every prompt
 │   │   └── Templates/        ← Scriban templates for system prompt, user prompt, few-shots
 │   ├── tests/CagDemo.Tests/            ← xUnit + NSubstitute tests
 │   ├── Directory.Packages.props        ← Central NuGet package versions
 │   └── docker-compose.yml              ← Redis + Aspire Dashboard
 ├── ui/                   ← Next.js 16 frontend
-└── .claude/              ← AI assistant context files (this repo's AI instructions)
+└── .claude/              ← AI assistant context files
 ```
 
 ---
@@ -79,6 +82,20 @@ cd ui && npm run build
 
 `Microsoft.Extensions.AI` provides a single `IChatClient` interface that all LLM providers implement. Switching from Gemini to OpenAI to Anthropic requires **zero code changes** — only configuration. This is what enables the provider failover chain.
 
+### Why VSA + Clean Architecture per slice?
+
+The project combines **Vertical Slice Architecture** (organization by feature) with **Clean Architecture** (layers inside each feature). Each slice owns its full stack:
+
+```
+Features/Estimation/
+  Domain/           ← pure business logic, no dependencies
+  Application/      ← use case orchestration
+  Infrastructure/   ← adapters to external systems (Redis, LLM, SSE)
+  Presentation/     ← HTTP endpoint + DTOs
+```
+
+Dependencies flow inward: `Presentation → Application → Domain`. `Infrastructure` adapts external concerns.
+
 ### Why the Decorator Pattern for Services?
 
 The `IEstimationService` decorator chain (Cache → Resilience → AI) separates concerns cleanly:
@@ -111,6 +128,8 @@ For a small, curated set of examples (<20 files), injecting everything into ever
 - **Postman collection** (`backend/src/CagDemo.Api/CagDemo.postman_collection.json`) must be kept in sync with the API — update it whenever an endpoint is added, modified, or removed.
 - **Never set `Version` on a `<PackageReference>`** in the `.csproj` — `Directory.Packages.props` is the single source of truth.
 - **API keys must never be committed** — use `appsettings.Development.json` (git-ignored) or environment variables.
+- **Each slice owns its DI:** `Features/{Name}/DependencyInjection.cs` registers that slice's services. Cross-cutting concerns go in `Infrastructure/**/DependencyInjection.cs`.
+- **Namespaces match folder paths:** `CagDemo.Features.{Name}.{Layer}` for slices, `CagDemo.Infrastructure.{Module}` for shared infra.
 
 ---
 
@@ -150,22 +169,23 @@ data: {"error":"All configured LLM providers failed."}
 5. Add provider key to `Llm.Resilience` order in `appsettings.json`
 
 ### Add a new API endpoint
-1. Create `Features/{Name}/{Name}Endpoint.cs` implementing `IEndpoint`
-2. Done — reflection scanner in `EndpointExtensions` picks it up automatically
+1. Create `Features/{Name}/Presentation/{Name}Endpoint.cs` implementing `IEndpoint`
+2. Create `Features/{Name}/DependencyInjection.cs` if the slice has services to register
+3. Done — reflection scanner in `EndpointExtensions` picks it up automatically
 
 ### Add a cross-cutting concern (e.g., rate limiting)
-1. Create a new class implementing `IEstimationService` that wraps another `IEstimationService`
-2. Insert it into the chain in `Extensions/GuardrailExtensions.cs`
+1. Create a new class in `Features/Estimation/Infrastructure/` implementing `IEstimationService` as a decorator
+2. Add it to the decorator chain in `Features/Estimation/DependencyInjection.cs`
 
 ### Add reference examples to the CAG context
 Drop any `.md` file into `Cache/`. No code changes needed. The next request gets a different `contextHash` and bypasses Redis, so the new examples take effect immediately.
 
 ### Change the prompt template
-Edit `Templates/system_prompt.md`. The `{cacheContext}` placeholder is replaced at runtime. No code changes needed. Changing the prompt changes `modelFingerprint`, so existing Redis entries are bypassed.
+Edit `Templates/v2/system.j2`. The `{cacheContext}` placeholder is replaced at runtime. No code changes needed. Changing the prompt changes `modelFingerprint`, so existing Redis entries are bypassed.
 
 ### Add a new custom metric
 1. Add `Counter<long>` or `Histogram<long>` to `Infrastructure/Telemetry.cs` using the existing `_meter` field
-2. Add the corresponding method to `Abstractions/IMetricsRecorder.cs` and implement in `Infrastructure/MetricsRecorder.cs`
+2. Add the corresponding method to `Infrastructure/IMetricsRecorder.cs` and implement in `Infrastructure/MetricsRecorder.cs`
 3. Instrument the call site by injecting `IMetricsRecorder` — never reference `Telemetry` statically outside `MetricsRecorder`
 
 ---

@@ -1,6 +1,4 @@
-using CagDemo.Features.Estimation;
-
-namespace CagDemo.Abstractions;
+namespace CagDemo.Features.Estimation.Domain;
 
 public interface IEstimationService
 {

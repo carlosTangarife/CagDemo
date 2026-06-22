@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using CagDemo.Abstractions;
 
 namespace CagDemo.Infrastructure;
 

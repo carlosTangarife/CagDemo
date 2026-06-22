@@ -1,4 +1,4 @@
-namespace CagDemo.Infrastructure.Ai;
+namespace CagDemo.Features.Estimation.Domain;
 
 public interface IPricingService
 {

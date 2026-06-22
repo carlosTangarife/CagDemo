@@ -1,6 +1,8 @@
+using CagDemo.Features.Estimation.Domain;
+using CagDemo.Infrastructure.Ai;
 using Microsoft.Extensions.Options;
 
-namespace CagDemo.Infrastructure.Ai;
+namespace CagDemo.Features.Estimation.Application;
 
 public class PricingService : IPricingService
 {

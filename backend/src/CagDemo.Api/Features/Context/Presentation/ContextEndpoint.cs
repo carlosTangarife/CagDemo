@@ -1,6 +1,6 @@
-using CagDemo.Abstractions;
+using CagDemo.Framework;
 
-namespace CagDemo.Features.Context;
+namespace CagDemo.Features.Context.Presentation;
 
 public class ContextEndpoint : IEndpoint
 {

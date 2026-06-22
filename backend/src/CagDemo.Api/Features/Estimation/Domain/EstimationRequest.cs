@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace CagDemo.Features.Estimation;
+namespace CagDemo.Features.Estimation.Domain;
 
 public enum ProjectType
 {

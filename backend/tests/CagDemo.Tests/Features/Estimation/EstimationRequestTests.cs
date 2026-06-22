@@ -1,5 +1,5 @@
 using System.Text.Json;
-using CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
 using Xunit;
 
 namespace CagDemo.Tests.Features.Estimation;

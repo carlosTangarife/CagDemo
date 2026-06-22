@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
-using CagDemo.Abstractions;
-using CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
+using CagDemo.Infrastructure.Templates;
 using Microsoft.Extensions.AI;
 
-namespace CagDemo.Infrastructure.Ai;
+namespace CagDemo.Features.Estimation.Application;
 
 public class AiEstimationService : IEstimationService
 {

@@ -1,11 +1,12 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
-using CagDemo.Abstractions;
-using CagDemo.Infrastructure.Ai;
-using CagDemo.Infrastructure.Resilience;
+using CagDemo.Features.Estimation.Domain;
+using CagDemo.Features.Estimation.Infrastructure;
+using CagDemo.Framework;
+using CagDemo.Infrastructure;
+using CagDemo.Infrastructure.Cache;
 using Microsoft.Extensions.Logging;
 
-namespace CagDemo.Features.Estimation;
+namespace CagDemo.Features.Estimation.Presentation;
 
 public class EstimationEndpoint : IEndpoint
 {
@@ -100,7 +101,7 @@ public class EstimationEndpoint : IEndpoint
             logger.LogInformation("[SSE] stream complete — {Total} chunks", chunkIndex);
             await sse.WriteDoneAsync(ct);
         }
-        catch (ServiceDegradedException ex)
+        catch (Domain.ServiceDegradedException ex)
         {
             await sse.WriteServiceDegradedAsync(ex.Message, ct);
         }

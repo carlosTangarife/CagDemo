@@ -1,14 +1,15 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
-using CagDemo.Abstractions;
-using CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
+using CagDemo.Infrastructure;
 using CagDemo.Infrastructure.Ai;
+using CagDemo.Infrastructure.Resilience;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace CagDemo.Infrastructure.Resilience;
+namespace CagDemo.Features.Estimation.Infrastructure;
 
 public class ResilientEstimationService : IEstimationService
 {
@@ -89,7 +90,7 @@ public class ResilientEstimationService : IEstimationService
             previousProvider = name;
         }
 
-        writer.TryComplete(new ServiceDegradedException(
+        writer.TryComplete(new Domain.ServiceDegradedException(
             "The estimation service is temporarily degraded. All providers are unavailable. Please try again later."));
     }
 

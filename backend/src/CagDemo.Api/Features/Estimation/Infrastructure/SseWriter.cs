@@ -1,4 +1,6 @@
-namespace CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
+
+namespace CagDemo.Features.Estimation.Infrastructure;
 
 public class SseWriter(HttpResponse response)
 {
@@ -9,7 +11,7 @@ public class SseWriter(HttpResponse response)
         await response.BodyWriter.FlushAsync(ct);
     }
 
-    public async Task WriteMetadataAsync(Abstractions.CallMetadata metadata, CancellationToken ct)
+    public async Task WriteMetadataAsync(CallMetadata metadata, CancellationToken ct)
     {
         string payload = System.Text.Json.JsonSerializer.Serialize(new
         {

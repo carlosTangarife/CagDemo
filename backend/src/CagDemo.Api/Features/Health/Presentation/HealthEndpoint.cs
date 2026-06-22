@@ -1,6 +1,6 @@
-using CagDemo.Abstractions;
+using CagDemo.Framework;
 
-namespace CagDemo.Features.Health;
+namespace CagDemo.Features.Health.Presentation;
 
 public class HealthEndpoint : IEndpoint
 {

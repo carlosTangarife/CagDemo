@@ -1,6 +1,8 @@
 using System.ClientModel;
 using Anthropic;
-using CagDemo.Abstractions;
+using CagDemo.Features.Estimation.Application;
+using CagDemo.Features.Estimation.Domain;
+using CagDemo.Features.Estimation.Infrastructure;
 using CagDemo.Infrastructure.Ai;
 using CagDemo.Infrastructure.Cache;
 using CagDemo.Infrastructure.Resilience;

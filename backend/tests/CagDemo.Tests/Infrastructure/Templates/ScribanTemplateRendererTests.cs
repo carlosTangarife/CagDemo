@@ -1,4 +1,4 @@
-using CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
 using Xunit;
 
 namespace CagDemo.Tests.Infrastructure.Templates;

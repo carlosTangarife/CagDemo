@@ -1,13 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
-using CagDemo.Abstractions;
-using CagDemo.Features.Estimation;
+using CagDemo.Features.Estimation.Domain;
 using CagDemo.Infrastructure;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
-namespace CagDemo.Infrastructure.Guardrails;
+namespace CagDemo.Features.Estimation.Infrastructure;
 
 public class CachedEstimationService : IEstimationService
 {
