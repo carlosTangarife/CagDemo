@@ -1,9 +1,9 @@
-# AGENTS.md
+# CLAUDE.md
 
-This file provides guidance to AI Agents (like OpenCode and Antigravity) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-@.agents/backend-standards.md
-@.agents/frontend-standards.md
+@.claude/docs/backend-standards.md
+@.claude/docs/frontend-standards.md
 
 ---
 
@@ -48,7 +48,7 @@ root/
 │   ├── Directory.Packages.props        ← Central NuGet package versions
 │   └── docker-compose.yml              ← Redis + Aspire Dashboard
 ├── ui/                   ← Next.js 16 frontend
-└── .agents/              ← AI agent context files
+└── .claude/              ← Claude Code config (skills, commands, docs)
 ```
 
 ---

@@ -2,19 +2,55 @@ schema: spec-driven
 
 # Project context (optional)
 # This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+context: |
+  CagDemo — AI-powered software project estimation API (proof-of-concept).
+  A project manager pastes raw meeting notes / client requirements and the
+  system returns a structured cost and time estimate in Markdown (per-task
+  hours, EUR cost, team composition, timeline).
+
+  Core technique: Cache-Augmented Generation (CAG). Curated past-estimation
+  examples (Cache/*.md) are injected into the LLM context on every request to
+  anchor output format and rate card — no fine-tuning, no vector search.
+
+  Tech stack:
+  - Backend: .NET 8 Minimal API (backend/src/CagDemo.Api). Tests: xUnit + NSubstitute.
+  - Frontend: Next.js 16 (ui/).
+  - LLM access: Microsoft.Extensions.AI (single IChatClient) with provider
+    failover Gemini -> OpenAI -> Anthropic (config-only, zero code changes).
+  - Cache: Redis (exact-request response cache). Observability: OpenTelemetry
+    -> Aspire Dashboard. Streaming to browser via SSE (GET + EventSource).
+
+  Architecture:
+  - Vertical Slice Architecture + Clean Architecture per slice.
+    Features/{Name}/{Domain, Application, Infrastructure, Presentation};
+    dependencies flow inward (Presentation -> Application -> Domain).
+  - Cross-cutting concerns live in Infrastructure/**.
+  - IEstimationService decorator chain: Cache -> Resilience (failover) -> AI.
+  - Endpoints implement IEndpoint and are auto-registered via reflection scanner.
+  - Each slice owns its DI in Features/{Name}/DependencyInjection.cs.
+
+  Hard conventions (non-negotiable):
+  - All code and documentation in English.
+  - Always use braces {} for every conditional and loop body, even single-line.
+  - Never set Version on a <PackageReference>; Directory.Packages.props is the
+    single source of truth for NuGet versions.
+  - API keys never committed (appsettings.Development.json git-ignored or env vars).
+  - Namespaces match folder paths.
+  - Keep the Postman collection in sync when endpoints change.
+  - TDD: write the failing test first, then implement.
+  - Conventional Commits for all commit messages.
+
+  Full guidance: CLAUDE.md, .claude/docs/backend-standards.md,
+  .claude/docs/frontend-standards.md.
 
 # Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - State the business value and the affected slice(s) up front.
+    - Include a "Non-goals" section.
+  design:
+    - Respect VSA + Clean Architecture layering; note which slice/layer changes.
+    - Call out any new cross-cutting concern and where it registers (DI).
+  tasks:
+    - Order tasks test-first (RED) before implementation (GREEN).
+    - Keep each task to a single, independently verifiable change.
