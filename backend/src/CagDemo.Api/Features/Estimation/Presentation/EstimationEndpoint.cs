@@ -1,11 +1,7 @@
-using System.Diagnostics;
+using CagDemo.Features.Estimation.Application;
 using CagDemo.Features.Estimation.Domain;
 using CagDemo.Framework;
-using CagDemo.Infrastructure;
-using CagDemo.Infrastructure.Ai;
-using CagDemo.Infrastructure.Cache;
 using FluentValidation;
-using Microsoft.Extensions.Options;
 
 namespace CagDemo.Features.Estimation.Presentation;
 
@@ -20,19 +16,14 @@ public class EstimationEndpoint : IEndpoint
            .Accepts<EstimationRequest>("application/json")
            .Produces<EstimationResponse>(200)
            .ProducesProblem(400)
-           .ProducesProblem(500)
+           .ProducesProblem(502)
            .ProducesProblem(503);
     }
 
     internal static async Task<IResult> HandleAsync(
         EstimationRequest body,
-        IEstimationService estimation,
-        ICacheService cache,
-        IMetricsRecorder metrics,
-        IPricingService pricing,
+        EstimationHandler handler,
         IValidator<EstimationRequest> requestValidator,
-        IValidator<EstimationResult> resultValidator,
-        IOptions<LlmSettings> llmOptions,
         ILogger<EstimationEndpoint> logger,
         CancellationToken ct)
     {
@@ -44,48 +35,21 @@ public class EstimationEndpoint : IEndpoint
             return Results.BadRequest(new { error = requestValidation.Errors[0].ErrorMessage });
         }
 
-        string cacheContext = await cache.GetConsolidatedCacheAsync();
-        var stopwatch = Stopwatch.StartNew();
-
-        EstimationOutcome outcome;
         try
         {
-            outcome = await estimation.ExecuteAsync(request, cacheContext, ct);
+            EstimationResponse response = await handler.HandleAsync(request, ct);
+            return Results.Ok(response);
+        }
+        catch (IncoherentEstimationException ex)
+        {
+            // The result deserialized fine but failed business-coherence validation — the bad data
+            // came from the upstream model, not a server fault, so 502 Bad Gateway is accurate.
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway);
         }
         catch (ServiceDegradedException ex)
         {
             logger.LogWarning(ex, "[Estimate] service degraded");
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
-
-        // Business-rule coherence check on the deserialized object.
-        var resultValidation = resultValidator.Validate(outcome.Result);
-        if (!resultValidation.IsValid)
-        {
-            logger.LogWarning("[Estimate] result failed business validation: {Error}", resultValidation.Errors[0].ErrorMessage);
-            return Results.Problem(resultValidation.Errors[0].ErrorMessage, statusCode: StatusCodes.Status500InternalServerError);
-        }
-
-        CallMetadata enriched = outcome.Metadata with
-        {
-            DurationMs = stopwatch.ElapsedMilliseconds,
-            CostEstimateUsd = pricing.CalculateCost(outcome.Metadata.Provider, outcome.Metadata.InputTokens, outcome.Metadata.OutputTokens)
-        };
-
-        if (!enriched.FromCache)
-        {
-            metrics.RecordLlmCall(enriched.Provider, enriched.Model, enriched.InputTokens, enriched.OutputTokens, enriched.DurationMs);
-            metrics.RecordCost(enriched.Provider, enriched.Model, (double)enriched.CostEstimateUsd);
-
-            if (enriched.FinishReason is not null)
-            {
-                metrics.RecordFinishReason(enriched.Provider, enriched.Model, enriched.FinishReason);
-            }
-        }
-
-        logger.LogInformation("[Estimate] complete — provider {Provider}, {Phases} phases, {Ms}ms",
-            enriched.Provider, outcome.Result.Phases.Count, enriched.DurationMs);
-
-        return Results.Ok(new EstimationResponse(outcome.Result, enriched, llmOptions.Value.PromptVersion));
     }
 }

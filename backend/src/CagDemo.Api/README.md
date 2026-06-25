@@ -43,9 +43,10 @@ backend/src/CagDemo.Api/
 │   ├── Estimation/                 ← POST /estimate  (main feature)
 │   │   ├── Domain/                 ← EstimationRequest/Result/Response/Outcome,
 │   │   │                             CallMetadata, IEstimationService, exceptions
-│   │   ├── Application/            ← AiEstimationService, validators, PricingService
-│   │   ├── Infrastructure/        ← CachedEstimationDecorator, ProviderFailoverPipeline
-│   │   └── Presentation/          ← EstimationEndpoint
+│   │   ├── Application/            ← AiEstimationService, EstimationHandler, validators, PricingService
+│   │   ├── Infrastructure/        ← CachedEstimationDecorator, ProviderFailoverPipeline, ModelFingerprint
+│   │   ├── Presentation/          ← EstimationEndpoint
+│   │   └── DependencyInjection.cs ← AddEstimationFeature (slice DI: providers + pipeline + cache decorator)
 │   ├── Context/                    ← GET /estimation-context  (sidebar data)
 │   └── Health/                     ← GET /health
 ├── Infrastructure/
@@ -53,9 +54,11 @@ backend/src/CagDemo.Api/
 │   ├── Cache/                      ← LocalFileCacheService (reads Cache/*.md), Redis settings
 │   ├── Resilience/                 ← error classification + backoff strategies
 │   ├── Templates/                  ← Scriban template renderer
-│   └── Telemetry.cs                ← OpenTelemetry ActivitySource + Meters
+│   ├── Telemetry.cs                ← OpenTelemetry ActivitySource + metric instruments
+│   ├── MetricsRecorder.cs          ← the only type that touches Telemetry.* instruments
+│   └── DependencyInjection.cs      ← AddSharedInfrastructure (metrics, cache reader, renderer)
 ├── Framework/                      ← IEndpoint (reflection-scanned)
-├── Extensions/                     ← DI extension methods (LLM, guardrails, OTel, endpoints)
+├── Extensions/                     ← DI extension methods (OTel, endpoint scanner)
 ├── Templates/
 │   ├── v1/{system,user}.j2         ← Scriban prompt templates
 │   └── v2/{system,user,examples}.j2
@@ -76,7 +79,9 @@ IEstimationService (what endpoints see)
                     └── AiEstimationService("anthropic") ← tertiary
 ```
 
-Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in DI at startup (`GuardrailExtensions` wraps `ProviderFailoverPipeline` in `CachedEstimationDecorator`).
+Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in the Estimation slice DI at startup (`Features/Estimation/DependencyInjection.cs` → `AddEstimationFeature` wraps `ProviderFailoverPipeline` in `CachedEstimationDecorator`).
+
+> The illustrative chain above lists `gemini → openai → anthropic`; the **active** order is config-driven (`Llm.Resilience` in `appsettings.json`).
 
 ---
 
@@ -93,8 +98,10 @@ Next.js Route Handler   ui/app/api/estimate/route.ts
         │  (normalizes origin for production + 502 fallback if the backend is unreachable)
         ▼
 .NET Backend   Features/Estimation/Presentation/EstimationEndpoint.cs
-        │  validates request (FluentValidation) → calls IEstimationService
-        │  validates the typed result (business coherence) → enriches metadata
+        │  validates request (FluentValidation) → delegates to EstimationHandler (Application)
+        │  EstimationHandler: loads cache context → IEstimationService → validates result
+        │    coherence → enriches metadata (duration + cost) → records metrics
+        │  endpoint maps outcomes to HTTP: 200 / 400 / 502 (incoherent) / 503 (all providers down)
         ▼
 Browser   ui/app/_components/EstimatorClient.tsx
         │  await fetch(...).json()  → renders result.phases / result.summary
@@ -137,7 +144,9 @@ Enums (`projectType`, `detailLevel`, `outputFormat`) are accepted as strings (e.
 }
 ```
 
-On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"cache"`/`"redis"`. If all providers fail, the endpoint returns `503` with a problem detail (`ServiceDegradedException`).
+On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"cache"`/`"redis"`.
+
+**Error responses:** `400` (request fails `EstimationRequestValidator`), `502` (the LLM returned a result that fails business-coherence validation — `IncoherentEstimationException`, mapped to *Bad Gateway* because the bad data came from upstream), `503` (all providers exhausted — `ServiceDegradedException`).
 
 ---
 
@@ -217,11 +226,19 @@ Open `http://localhost:18888` after `docker compose up -d`.
 
 ### Custom Metrics
 
+All custom metrics are emitted through `IMetricsRecorder` (`MetricsRecorder` is the only type that
+touches the `Telemetry.*` instruments). Defined in `Infrastructure/Telemetry.cs`:
+
 | Metric | Description |
 |---|---|
-| `cagdemo.cache.hits` | Requests served from Redis (no LLM call) |
-| `cagdemo.cache.misses` | Requests that hit the LLM |
-| `cagdemo.provider.failovers` | Provider failures, tagged by provider name |
+| `cagdemo.cache.hits` / `cagdemo.cache.misses` | Requests served from Redis vs. requests that hit the LLM |
+| `cagdemo.provider.failovers` | Provider failures, tagged by provider |
+| `cagdemo.provider.fallbacks` | Fallback attempts, tagged `from_provider` → `to_provider` |
+| `cagdemo.llm.retries` | Rate-limit/timeout retries, tagged by provider + attempt |
+| `cagdemo.llm.errors` | LLM errors, tagged by provider + `error_type` (auth / rate_limit / timeout / server_error) |
+| `cagdemo.llm.input_tokens` / `cagdemo.llm.output_tokens` | Tokens per call |
+| `cagdemo.llm.duration_ms` / `cagdemo.llm.cost_usd` | Latency + estimated cost per call |
+| `cagdemo.llm.finish_reasons` | Distribution of finish reasons |
 
 ### Cache Key Structure
 
@@ -231,9 +248,9 @@ Every Redis entry uses a 3-segment composite key:
 estimation:{requestHash}:{contextHash}:{modelFingerprint}
 ```
 
-- **requestHash** — SHA256 of the normalized request (`EstimationRequest.ToCacheKey()`)
+- **requestHash** — SHA256 of the normalized request (`CachedEstimationDecorator.SerializeRequest`)
 - **contextHash** — SHA256 of the full `Cache/*.md` content (invalidates when examples change)
-- **modelFingerprint** — first 8 hex chars of SHA256(provider + model + prompt version + `system.j2` + `user.j2` + `examples.j2`) — computed once at startup; changes when the model or any prompt template changes
+- **modelFingerprint** — first 8 hex chars of SHA256(provider + model + prompt version + `system.j2` + `user.j2` + `examples.j2`) via `ModelFingerprint.Compute`, read from `ContentRootPath` (the same template copy the renderer renders); the model resolves cloud providers and LmStudio entries (by name). Computed once at startup; changes when the model or any prompt template changes
 
 This ensures stale cache entries are never served after a deployment that changes the model or prompt.
 
@@ -266,24 +283,14 @@ This ensures stale cache entries are never served after a deployment that change
 
 ---
 
-## Adding a New LLM Provider
+## Extending the Backend
 
-1. Add `PackageReference` in `CagDemo.csproj` and version in `Directory.Packages.props`
-2. Add settings class or reuse `ProviderSettings`
-3. Add a `ProviderSettings` property to `LlmSettings`
-4. Add `Add{Provider}Provider()` in `Extensions/LlmExtensions.cs` — registers keyed `IEstimationService`
-5. Add provider key to `ResilienceSettings` chain in `appsettings.json`
-
-No other files change.
-
-## Adding a New Endpoint
-
-1. Create `Features/{Name}/Presentation/{Name}Endpoint.cs` implementing `IEndpoint`
-2. Done — the reflection scanner picks it up automatically
-
-## Adding Knowledge to the Cache (CAG context)
-
-Drop any `.md` file into `Cache/`. The `.csproj` copies it to the output directory. No code changes needed. The next request produces a different `contextHash` and bypasses the Redis response cache.
+Step-by-step "how to add X" recipes (new provider, endpoint, decorator, metric, validator, prompt
+template, CAG example) are the canonical agent/developer reference and live in
+[`.claude/docs/backend-standards.md`](../../../.claude/docs/backend-standards.md) → *Adding New Code*.
+In short: a new provider is an `Add{Provider}Provider()` in `Features/Estimation/DependencyInjection.cs`
+delegating to the shared `BuildService`; a new endpoint is a `Features/{Name}/Presentation/{Name}Endpoint.cs`
+implementing `IEndpoint` (auto-discovered); a new CAG example is just a `.md` dropped into `Cache/`.
 
 ---
 

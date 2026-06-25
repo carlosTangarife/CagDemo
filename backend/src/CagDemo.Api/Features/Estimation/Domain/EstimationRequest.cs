@@ -1,7 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace CagDemo.Features.Estimation.Domain;
 
 public enum ProjectType
@@ -32,25 +28,11 @@ public static class EstimationDefaults
     public const int MaxDescriptionLength = 2000;
 }
 
+// Input validation lives in EstimationRequestValidator (FluentValidation) — the single source of
+// truth. The record stays a pure data shape with no DataAnnotations.
 public record EstimationRequest(
-    [property: Required, StringLength(EstimationDefaults.MaxDescriptionLength, MinimumLength = EstimationDefaults.MinDescriptionLength)]
     string Description,
-
-    [property: Required]
     ProjectType ProjectType,
-
-    [property: Required]
     DetailLevel DetailLevel,
-
-    [property: Required]
     OutputFormat OutputFormat
-)
-{
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        Converters = { new JsonStringEnumConverter() }
-    };
-
-    public string ToCacheKey() =>
-        JsonSerializer.Serialize(this, _jsonOptions);
-}
+);

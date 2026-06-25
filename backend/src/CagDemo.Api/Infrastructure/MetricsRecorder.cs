@@ -27,4 +27,24 @@ public class MetricsRecorder : IMetricsRecorder
     public void RecordCacheHit() => Telemetry.CacheHits.Add(1);
 
     public void RecordCacheMiss() => Telemetry.CacheMisses.Add(1);
+
+    public void RecordProviderFailover(string provider)
+    {
+        Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", provider } });
+    }
+
+    public void RecordRetry(string provider, int attempt)
+    {
+        Telemetry.LlmRetries.Add(1, new TagList { { "provider", provider }, { "attempt", attempt } });
+    }
+
+    public void RecordLlmError(string provider, string errorType)
+    {
+        Telemetry.LlmErrors.Add(1, new TagList { { "provider", provider }, { "error_type", errorType } });
+    }
+
+    public void RecordFallbackAttempt(string fromProvider, string toProvider)
+    {
+        Telemetry.FallbackAttempts.Add(1, new TagList { { "from_provider", fromProvider }, { "to_provider", toProvider } });
+    }
 }

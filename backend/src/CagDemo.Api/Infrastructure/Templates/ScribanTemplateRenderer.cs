@@ -41,6 +41,17 @@ public class ScribanTemplateRenderer : ITemplateRenderer
         return (systemPrompt, userPrompt);
     }
 
+    public async Task<string> GetSystemTemplateAsync(string version, CancellationToken cancellationToken = default)
+    {
+        string path = Path.Combine(_templatesRoot, version, "system.j2");
+        if (!File.Exists(path))
+        {
+            return string.Empty;
+        }
+
+        return await File.ReadAllTextAsync(path, cancellationToken);
+    }
+
     private async Task<string> LoadExamplesAsync(string version, CancellationToken ct)
     {
         string path = Path.Combine(_templatesRoot, version, "examples.j2");

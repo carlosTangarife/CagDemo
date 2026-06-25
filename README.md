@@ -79,6 +79,8 @@ Few-shot examples included in the system prompt.
 | GET | `/estimation-context` | System prompt + cache files for UI sidebar |
 | GET | `/health` | Health check |
 
+`/estimate` errors: `400` (invalid request), `502` (the LLM returned an incoherent result), `503` (all providers unavailable). Full request/response contract → [`backend/src/CagDemo.Api/README.md`](backend/src/CagDemo.Api/README.md).
+
 ## Getting Started
 
 ```bash

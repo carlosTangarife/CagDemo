@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
 using CagDemo.Extensions;
+using CagDemo.Features.Estimation;
 using CagDemo.Features.Estimation.Application;
 using CagDemo.Features.Estimation.Domain;
+using CagDemo.Infrastructure;
 using FluentValidation;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,8 +27,8 @@ builder.Services.AddCors(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.AddObservability();
-builder.Services.AddLlmServices(builder.Configuration);
-builder.Services.AddGuardrails(builder.Configuration);
+builder.Services.AddSharedInfrastructure();
+builder.Services.AddEstimationFeature(builder.Configuration);
 builder.Services.AddValidatorsFromAssemblyContaining<EstimationRequestValidator>();
 builder.Services.AddEndpoints(Assembly.GetExecutingAssembly());
 

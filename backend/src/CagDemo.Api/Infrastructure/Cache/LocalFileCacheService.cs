@@ -40,4 +40,22 @@ public class LocalFileCacheService : ICacheService
 
         return consolidatedContent.ToString();
     }
+
+    public async Task<IReadOnlyList<CacheFile>> GetCacheFilesAsync()
+    {
+        if (!Directory.Exists(_cacheDirectory))
+        {
+            return [];
+        }
+
+        var files = new List<CacheFile>();
+
+        foreach (string file in Directory.GetFiles(_cacheDirectory, "*.md").OrderBy(f => f))
+        {
+            string content = await File.ReadAllTextAsync(file);
+            files.Add(new CacheFile(Path.GetFileName(file), content));
+        }
+
+        return files;
+    }
 }

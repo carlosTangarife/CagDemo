@@ -7,4 +7,8 @@ public interface IMetricsRecorder
     void RecordCost(string provider, string model, double costUsd);
     void RecordCacheHit();
     void RecordCacheMiss();
+    void RecordProviderFailover(string provider);
+    void RecordRetry(string provider, int attempt);
+    void RecordLlmError(string provider, string errorType);
+    void RecordFallbackAttempt(string fromProvider, string toProvider);
 }

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CagDemo.Features.Estimation.Domain;
 using CagDemo.Infrastructure;
 using Microsoft.Extensions.Caching.Distributed;
@@ -93,10 +94,20 @@ public class CachedEstimationDecorator : IEstimationService
 
     private static string BuildKey(EstimationRequest request, string context, string modelFingerprint)
     {
-        string requestHash = ComputeSha256Hex(request.ToCacheKey());
+        string requestHash = ComputeSha256Hex(SerializeRequest(request));
         string contextHash = ComputeSha256Hex(context);
         return $"estimation:{requestHash}:{contextHash}:{modelFingerprint}";
     }
+
+    private static readonly JsonSerializerOptions _keyJsonOptions = new()
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    // Canonical serialization of the request used to derive the cache key. Lives here because the
+    // cache key is an infrastructure concern — the domain record stays a pure data shape.
+    internal static string SerializeRequest(EstimationRequest request) =>
+        JsonSerializer.Serialize(request, _keyJsonOptions);
 
     private static string ComputeSha256Hex(string input)
     {

@@ -61,4 +61,36 @@ public class CachedEstimationDecoratorTests
             Arg.Any<DistributedCacheEntryOptions>(),
             Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public void SerializeRequest_ProducesValidJson_WithEnumsAsStrings()
+    {
+        var request = new EstimationRequest("Test description", ProjectType.MobileApp, DetailLevel.Detailed, OutputFormat.LineItems);
+
+        string json = CachedEstimationDecorator.SerializeRequest(request);
+
+        var deserialized = JsonSerializer.Deserialize<JsonElement>(json);
+        Assert.Equal("Test description", deserialized.GetProperty("Description").GetString());
+        Assert.Equal("MobileApp", deserialized.GetProperty("ProjectType").GetString());
+        Assert.Equal("Detailed", deserialized.GetProperty("DetailLevel").GetString());
+        Assert.Equal("LineItems", deserialized.GetProperty("OutputFormat").GetString());
+    }
+
+    [Fact]
+    public void SerializeRequest_SameRequest_ProducesSameString()
+    {
+        var a = new EstimationRequest("Build a mobile app", ProjectType.MobileApp, DetailLevel.Summary, OutputFormat.PhasesTable);
+        var b = new EstimationRequest("Build a mobile app", ProjectType.MobileApp, DetailLevel.Summary, OutputFormat.PhasesTable);
+
+        Assert.Equal(CachedEstimationDecorator.SerializeRequest(a), CachedEstimationDecorator.SerializeRequest(b));
+    }
+
+    [Fact]
+    public void SerializeRequest_DifferentRequests_ProduceDifferentStrings()
+    {
+        var a = new EstimationRequest("Build a mobile app", ProjectType.MobileApp, DetailLevel.Summary, OutputFormat.PhasesTable);
+        var b = new EstimationRequest("Build a web app", ProjectType.WebSaaS, DetailLevel.Detailed, OutputFormat.Narrative);
+
+        Assert.NotEqual(CachedEstimationDecorator.SerializeRequest(a), CachedEstimationDecorator.SerializeRequest(b));
+    }
 }

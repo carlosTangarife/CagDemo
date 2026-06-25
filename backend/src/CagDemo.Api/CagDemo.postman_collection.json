@@ -56,8 +56,46 @@
               "host": ["{{baseUrl}}"],
               "path": ["estimate"]
             },
-            "description": "Generates a typed AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nAccepts an EstimationRequest in the JSON body. Enums (projectType, detailLevel, outputFormat) are sent as strings.\n\nReturns 200 with a typed EstimationResponse:\n  {\n    \"result\": { \"summary\": \"...\", \"totalDurationWeeks\": N, \"totalCostEur\": N, \"confidencePct\": N, \"phases\": [ { \"name\": \"...\", \"durationWeeks\": N, \"costEur\": N, \"confidencePct\": N, \"assumptions\": [\"...\"] } ] },\n    \"metadata\": { \"provider\": \"...\", \"model\": \"...\", \"inputTokens\": N, \"outputTokens\": N, \"fromCache\": false, \"durationMs\": N, \"finishReason\": \"stop\", \"costEstimateUsd\": 0.00 },\n    \"promptVersion\": \"v2\"\n  }\n\nError responses: 400 (invalid request), 500 (result failed business validation), 503 (all providers unavailable)."
-          }
+            "description": "Generates a typed AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nAccepts an EstimationRequest in the JSON body. Enums (projectType, detailLevel, outputFormat) are sent as strings.\n\nReturns 200 with a typed EstimationResponse:\n  {\n    \"result\": { \"summary\": \"...\", \"totalDurationWeeks\": N, \"totalCostEur\": N, \"confidencePct\": N, \"phases\": [ { \"name\": \"...\", \"durationWeeks\": N, \"costEur\": N, \"confidencePct\": N, \"assumptions\": [\"...\"] } ] },\n    \"metadata\": { \"provider\": \"...\", \"model\": \"...\", \"inputTokens\": N, \"outputTokens\": N, \"fromCache\": false, \"durationMs\": N, \"finishReason\": \"stop\", \"costEstimateUsd\": 0.00 },\n    \"promptVersion\": \"v2\"\n  }\n\nError responses: 400 (invalid request), 502 (the LLM returned an incoherent result), 503 (all providers unavailable)."
+          },
+          "response": [
+            {
+              "name": "200 OK - typed estimation",
+              "originalRequest": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"description\": \"Custom inventory management system with real-time stock tracking, low-stock email alerts, supplier management, CSV export, and a sales KPI dashboard.\",\n  \"projectType\": \"WebSaaS\",\n  \"detailLevel\": \"Detailed\",\n  \"outputFormat\": \"PhasesTable\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": { "raw": "{{baseUrl}}/estimate", "host": ["{{baseUrl}}"], "path": ["estimate"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"result\": {\n    \"summary\": \"Inventory management SaaS delivered in three phases.\",\n    \"totalDurationWeeks\": 10,\n    \"totalCostEur\": 12000,\n    \"confidencePct\": 80,\n    \"phases\": [\n      { \"name\": \"Design\", \"durationWeeks\": 4, \"costEur\": 4000, \"confidencePct\": 90, \"assumptions\": [\"Requirements are stable\"] },\n      { \"name\": \"Build\", \"durationWeeks\": 6, \"costEur\": 8000, \"confidencePct\": 70, \"assumptions\": [\"Single integration\"] }\n    ]\n  },\n  \"metadata\": { \"provider\": \"gemini\", \"model\": \"gemini-2.5-flash\", \"inputTokens\": 2471, \"outputTokens\": 426, \"fromCache\": false, \"durationMs\": 3290, \"finishReason\": \"stop\", \"costEstimateUsd\": 0.0008 },\n  \"promptVersion\": \"v2\"\n}"
+            },
+            {
+              "name": "502 Bad Gateway - incoherent LLM result",
+              "originalRequest": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"description\": \"Custom inventory management system with real-time stock tracking, low-stock email alerts, supplier management, CSV export, and a sales KPI dashboard.\",\n  \"projectType\": \"WebSaaS\",\n  \"detailLevel\": \"Detailed\",\n  \"outputFormat\": \"PhasesTable\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": { "raw": "{{baseUrl}}/estimate", "host": ["{{baseUrl}}"], "path": ["estimate"] }
+              },
+              "status": "Bad Gateway",
+              "code": 502,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"type\": \"https://tools.ietf.org/html/rfc9110#section-15.6.3\",\n  \"title\": \"Bad Gateway\",\n  \"status\": 502,\n  \"detail\": \"total_cost_eur does not match the sum of phases\"\n}"
+            }
+          ]
         }
       ]
     }

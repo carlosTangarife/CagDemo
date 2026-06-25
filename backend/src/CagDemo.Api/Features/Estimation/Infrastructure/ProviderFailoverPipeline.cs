@@ -15,6 +15,8 @@ public class ProviderFailoverPipeline : IEstimationService
     private readonly ILogger<ProviderFailoverPipeline> _logger;
     private readonly IErrorClassifier _classifier;
     private readonly IBackoffStrategy _backoff;
+    private readonly IMetricsRecorder _metrics;
+    private readonly ActivitySource _activitySource;
     private readonly int _maxRetriesPerProvider;
 
     public ProviderFailoverPipeline(
@@ -22,11 +24,15 @@ public class ProviderFailoverPipeline : IEstimationService
         IServiceProvider sp,
         IErrorClassifier classifier,
         IBackoffStrategy backoff,
+        IMetricsRecorder metrics,
+        ActivitySource activitySource,
         ILogger<ProviderFailoverPipeline> logger)
     {
         _logger = logger;
         _classifier = classifier;
         _backoff = backoff;
+        _metrics = metrics;
+        _activitySource = activitySource;
         ResilienceSettings resilience = options.Value.Resilience;
         _maxRetriesPerProvider = resilience.MaxRetriesPerProvider;
 
@@ -65,7 +71,7 @@ public class ProviderFailoverPipeline : IEstimationService
 
             if (previousProvider is not null)
             {
-                Telemetry.FallbackAttempts.Add(1, new TagList { { "from_provider", previousProvider }, { "to_provider", name } });
+                _metrics.RecordFallbackAttempt(previousProvider, name);
             }
             previousProvider = name;
         }
@@ -93,7 +99,7 @@ public class ProviderFailoverPipeline : IEstimationService
                 _logger.LogWarning(
                     "Provider '{Provider}' retry {Attempt}/{Max} with backoff {Ms}ms",
                     name, attempt, _maxRetriesPerProvider, (int)delay.TotalMilliseconds);
-                Telemetry.LlmRetries.Add(1, new TagList { { "provider", name }, { "attempt", attempt } });
+                _metrics.RecordRetry(name, attempt);
                 await Task.Delay(delay, ct);
             }
             else if (attempt > 0)
@@ -101,12 +107,12 @@ public class ProviderFailoverPipeline : IEstimationService
                 _logger.LogWarning(
                     "Provider '{Provider}' retry {Attempt}/{Max} immediately (timeout)",
                     name, attempt, _maxRetriesPerProvider);
-                Telemetry.LlmRetries.Add(1, new TagList { { "provider", name }, { "attempt", attempt } });
+                _metrics.RecordRetry(name, attempt);
             }
 
             skipBackoff = false;
 
-            using Activity? activity = Telemetry.ActivitySource.StartActivity("provider.call");
+            using Activity? activity = _activitySource.StartActivity("provider.call");
             activity?.SetTag("provider", name);
             activity?.SetTag("attempt", attempt);
 
@@ -129,33 +135,33 @@ public class ProviderFailoverPipeline : IEstimationService
                 if (strategy == ErrorStrategy.FailFast)
                 {
                     _logger.LogWarning(ex, "Provider '{Provider}' auth error — skipping immediately", name);
-                    Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
-                    Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "auth" } });
+                    _metrics.RecordProviderFailover(name);
+                    _metrics.RecordLlmError(name, "auth");
                     return null;
                 }
 
                 if (strategy == ErrorStrategy.RetryDelay && attempt < _maxRetriesPerProvider)
                 {
-                    Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "rate_limit" } });
+                    _metrics.RecordLlmError(name, "rate_limit");
                     continue;
                 }
 
                 if (strategy == ErrorStrategy.RetrySame && attempt < _maxRetriesPerProvider)
                 {
-                    Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "timeout" } });
+                    _metrics.RecordLlmError(name, "timeout");
                     skipBackoff = true;
                     continue;
                 }
 
-                Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
-                Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "server_error" } });
+                _metrics.RecordProviderFailover(name);
+                _metrics.RecordLlmError(name, "server_error");
                 _logger.LogWarning(ex, "Provider '{Provider}' failed (attempt {Attempt}) — falling back to next", name, attempt + 1);
                 return null;
             }
         }
 
-        Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
-        Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "server_error" } });
+        _metrics.RecordProviderFailover(name);
+        _metrics.RecordLlmError(name, "server_error");
         _logger.LogWarning("Provider '{Provider}' exhausted {Max} retries — falling back to next", name, _maxRetriesPerProvider);
         return null;
     }

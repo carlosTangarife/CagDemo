@@ -13,6 +13,10 @@ public static class ObservabilityExtensions
         string endpoint = builder.Configuration["Observability:OtlpEndpoint"] ?? "http://localhost:18889";
         Uri otlpUri = new(endpoint);
 
+        // Expose the shared ActivitySource so consumers (e.g. the failover pipeline) can
+        // inject it for tracing instead of reaching for the static Telemetry class.
+        builder.Services.AddSingleton(Telemetry.ActivitySource);
+
         builder.Services
             .AddOpenTelemetry()
             .ConfigureResource(r => r.AddService("CagDemo"))
