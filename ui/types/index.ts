@@ -19,11 +19,11 @@ export type ContextData = {
   cacheFiles: CacheFile[];
 };
 
-export type ProjectType = "mobile_app" | "web_saas" | "internal_tool" | "data_pipeline";
+export type ProjectType = "MobileApp" | "WebSaaS" | "InternalTool" | "DataPipeline";
 
-export type DetailLevel = "summary" | "medium" | "detailed";
+export type DetailLevel = "Summary" | "Medium" | "Detailed";
 
-export type OutputFormat = "phases_table" | "line_items" | "narrative";
+export type OutputFormat = "PhasesTable" | "LineItems" | "Narrative";
 
 export type EstimationRequest = {
   description: string;
