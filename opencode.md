@@ -56,7 +56,11 @@ root/
 ## Commands
 
 ```bash
-# Infrastructure (run once)
+# Dev Environment (Start/Stop everything)
+./run.sh                                # Starts Docker, backend, and frontend UI in the background
+./run.sh stop                           # Stops backend, frontend, and Docker infra cleanly
+
+# Infrastructure (run manually)
 cd backend && docker compose up -d      # starts Redis + Aspire Dashboard
 
 # Backend
