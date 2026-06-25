@@ -1,8 +1,9 @@
-export const dynamic = 'force-dynamic';
-
 import type { NextRequest } from 'next/server';
 const BACKEND_URL = process.env.API_URL ?? 'http://localhost:5000';
 
+// Thin proxy to the .NET backend: normalizes the origin so the browser only
+// talks to the Next.js origin (CORS in production) and returns a 502 fallback
+// if the backend is unreachable. Forwards the JSON request/response unchanged.
 export async function POST(request: NextRequest): Promise<Response> {
   const body = await request.text();
 

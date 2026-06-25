@@ -95,7 +95,7 @@ export default async function Page({
 
 ```ts
 // types/index.ts
-export type EstimationStatus = "idle" | "streaming" | "done" | "error";
+export type Status = "idle" | "loading" | "done" | "error";
 
 // component file
 interface EstimationFormProps {
@@ -167,16 +167,29 @@ export function EstimationForm() {
 
 ## Route Handlers
 
-Use Route Handlers (`app/api/.../route.ts`) only when you need a true HTTP endpoint — e.g., webhooks, third-party integrations, or SSE streams consumed by the frontend.
+Use Route Handlers (`app/api/.../route.ts`) only when you need a true HTTP endpoint — e.g., webhooks, third-party integrations, or a thin proxy to a backend on a different origin (so the browser only talks to the Next.js origin).
 
 ```ts
 // app/api/estimate/route.ts
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const summary = searchParams.get("meetingSummary") ?? "";
-  // ...
-  return new Response(stream, {
-    headers: { "Content-Type": "text/event-stream" },
+const BACKEND_URL = process.env.API_URL ?? "http://localhost:5000";
+
+export async function POST(request: NextRequest): Promise<Response> {
+  const body = await request.text();
+  let upstream: Response;
+  try {
+    upstream = await fetch(new URL("/estimate", BACKEND_URL).toString(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      cache: "no-store",
+    });
+  } catch {
+    return Response.json({ error: "backend unavailable" }, { status: 502 });
+  }
+  const responseBody = await upstream.text();
+  return new Response(responseBody, {
+    status: upstream.status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-cache" },
   });
 }
 ```
@@ -185,91 +198,43 @@ export async function GET(request: Request) {
 
 ---
 
-## SSE Streams
+## Calling the Backend (typed JSON)
 
-Use `EventSource` (not `fetch`) for Server-Sent Events — it handles reconnection and named events natively.
-
-**EventSource only supports GET.** Always use a Route Handler as a proxy when the upstream is on a different origin.
+The estimation API returns a single typed JSON response (`EstimationResponse`) — no streaming. The Client Component `POST`s to the Next.js Route Handler proxy and awaits the parsed JSON.
 
 ### Standard consumption pattern (Client Component)
 
 ```tsx
 "use client";
 
-const es = new EventSource(`/api/estimate?${params}`);
-
-es.onmessage = (e) => {
-  // default event type — text chunks
-  const { text } = JSON.parse(e.data) as { text: string };
-  setOutput((prev) => prev + text);
-};
-
-es.addEventListener("metadata", (e) => {
-  // named event — fires once at the end of the stream
-  setMetadata(JSON.parse(e.data));
-});
-
-es.addEventListener("done", () => {
-  es.close();
-  setStatus("done");
-});
-
-es.addEventListener("service-degraded", (e) => {
-  setError(JSON.parse(e.data).error);
-  es.close();
-  setStatus("error");
-});
-
-es.onerror = () => {
-  es.close();
-  setStatus((prev) => (prev === "streaming" ? "error" : "done"));
-};
-```
-
-**Why `addEventListener` for named events?** `es.onmessage` only fires for events without an `event:` field. Named events (`event: metadata`, `event: done`) require `addEventListener` — `onmessage` never receives them.
-
-**Always call `es.close()`** on terminal events (`done`, `service-degraded`, `onerror`). The browser will otherwise keep the connection open indefinitely.
-
-### Route Handler as SSE proxy
-
-When the backend SSE endpoint is on a different origin (e.g., `localhost:5000` in dev, an internal service in prod), proxy it through a Route Handler so the browser only talks to the Next.js origin:
-
-```ts
-// app/api/estimate/route.ts
-export const dynamic = "force-dynamic";
-
-export async function GET(request: NextRequest): Promise<Response> {
-  const summary = request.nextUrl.searchParams.get("meetingSummary") ?? "";
-
-  if (!summary.trim()) {
-    return new Response('data: {"error":"meetingSummary is required"}\n\n', {
-      status: 400,
-      headers: { "Content-Type": "text/event-stream" },
+async function generate(request: EstimationRequest) {
+  setStatus("loading");
+  try {
+    const res = await fetch("/api/estimate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify(request),
     });
+
+    if (!res.ok) {
+      const { error } = await res.json().catch(() => ({ error: "request failed" }));
+      setErrorMessage(error);
+      setStatus("error");
+      return;
+    }
+
+    const response = (await res.json()) as EstimationResponse;
+    setResponse(response);           // response.result + response.metadata + response.promptVersion
+    setStatus("done");
+  } catch {
+    setErrorMessage("network error");
+    setStatus("error");
   }
-
-  const upstream = await fetch(`${BACKEND_URL}/estimate?meetingSummary=${encodeURIComponent(summary)}`, {
-    cache: "no-store",
-  });
-
-  if (!upstream.ok || !upstream.body) {
-    return new Response('data: {"error":"backend error"}\n\n', {
-      status: upstream.status,
-      headers: { "Content-Type": "text/event-stream" },
-    });
-  }
-
-  return new Response(upstream.body, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      "X-Accel-Buffering": "no",   // disables Nginx buffering in production
-    },
-  });
 }
 ```
 
-`export const dynamic = "force-dynamic"` is required — without it Next.js may try to statically cache the route at build time.
+The frontend decides how to render the typed result — a phases table from `response.result.phases`, or narrative from `response.result.summary`. Presentation never lives in the API.
 
 ---
 
@@ -363,7 +328,7 @@ Install: `npm install clsx tailwind-merge`
 ```tsx
 // components/ui/StatusBadge.tsx
 interface StatusBadgeProps {
-  status: "streaming" | "done" | "error";
+  status: "loading" | "done" | "error";
 }
 
 export function StatusBadge({ status }: StatusBadgeProps) {

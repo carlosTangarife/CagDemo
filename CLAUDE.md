@@ -19,12 +19,12 @@ User pastes meeting notes
         ↓
 Check Redis (exact request already answered?)
         ↓ MISS                        ↓ HIT
-AI generates estimation        Return cached estimation instantly
+AI generates a typed result   Return cached result instantly
 (Gemini → OpenAI → Anthropic)
         ↓
-Buffer response → store in Redis
+Serialize EstimationResult → store in Redis
         ↓
-Stream response to browser in real-time (word by word via SSE)
+Return EstimationResponse (result + metadata + promptVersion) as JSON
 ```
 
 ---
@@ -94,7 +94,7 @@ The project combines **Vertical Slice Architecture** (organization by feature) w
 Features/Estimation/
   Domain/           ← pure business logic, no dependencies
   Application/      ← use case orchestration
-  Infrastructure/   ← adapters to external systems (Redis, LLM, SSE)
+  Infrastructure/   ← adapters to external systems (Redis cache, LLM providers)
   Presentation/     ← HTTP endpoint + DTOs
 ```
 
@@ -103,21 +103,21 @@ Dependencies flow inward: `Presentation → Application → Domain`. `Infrastruc
 ### Why the Decorator Pattern for Services?
 
 The `IEstimationService` decorator chain (Cache → Resilience → AI) separates concerns cleanly:
-- `CachedStreamDecorator` knows about Redis; nothing else does
+- `CachedEstimationDecorator` knows about Redis; nothing else does
 - `ProviderFailoverPipeline` knows about failover; nothing else does
 - `AiEstimationService` knows about LLMs; nothing else does
 
 Each layer is independently testable and replaceable. `EstimationEndpoint` only sees `IEstimationService`.
 
-**Important DI detail:** `ProviderFailoverPipeline` is registered as its **concrete type only** (not as `IEstimationService`). This avoids circular resolution when `GuardrailExtensions` resolves it to wrap it in `CachedStreamDecorator`.
+**Important DI detail:** `ProviderFailoverPipeline` is registered as its **concrete type only** (not as `IEstimationService`). This avoids circular resolution when `GuardrailExtensions` resolves it to wrap it in `CachedEstimationDecorator`.
 
-### Why `EstimationUpdate` instead of `string`?
+### Why a typed `EstimationResult` (structured output)?
 
-LLM token metadata (model, tokens in/out) is only available inside `AiEstimationService` during the stream. Duration is only measurable at the endpoint level. The `EstimationUpdate` discriminated union (`Text | Metadata`) lets both flow through the same `IAsyncEnumerable` channel without any layer needing to know about the others' concerns.
+The LLM is bound to a JSON Schema derived from `EstimationResult` via MEAI's `GetResponseAsync<EstimationResult>` (`useJsonSchemaResponseFormat: true`). The service returns a typed object — not free text — so callers get a guaranteed shape (summary, totals, phases). Per-call observability (provider, model, tokens, duration, cost, cache status) travels separately in `CallMetadata`, carried by `EstimationOutcome` internally and exposed to clients via `EstimationResponse.Metadata`.
 
-### Why SSE (Server-Sent Events) instead of WebSockets?
+### Why a single JSON response (not SSE/streaming)?
 
-Large estimates take 5–15 seconds to generate. Streaming shows progress incrementally. SSE is simpler than WebSockets for unidirectional server→client streams and works natively with the browser's `EventSource` API. **SSE endpoints must use GET** — `EventSource` does not support POST.
+The endpoint returns the full typed `EstimationResult` in one `200 OK` JSON response (`POST /estimate`). Presentation (phases table, line items, narrative) is decided by the frontend from the typed result — the API never streams text or owns presentation.
 
 ### Why CAG before RAG?
 
@@ -141,25 +141,26 @@ For a small, curated set of examples (<20 files), injecting everything into ever
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/estimate?description=&projectType=&detailLevel=&outputFormat=` | Main SSE stream — yields text chunks, then metadata, then done |
+| POST | `/estimate` | Typed `EstimationRequest` JSON body → `EstimationResponse` JSON |
 | GET | `/estimation-context` | JSON: `{ systemPrompt, cacheFiles: [{name, content}] }` for UI sidebar |
 | GET | `/health` | Health check |
 | GET | `/swagger` | Swagger UI (Development only) |
 
-**SSE event protocol for `/estimate`:**
-```
-data: {"text":"..."}          ← N times (text chunks)
-event: metadata
-data: {"provider":"gemini","model":"gemini-2.5-flash","inputTokens":2471,"outputTokens":426,"fromCache":false,"durationMs":3290,"finishReason":"stop","costEstimateUsd":0.0008}
-event: done
-data: {}
+**`POST /estimate` request body:**
+```json
+{ "description": "...", "projectType": "WebSaaS", "detailLevel": "Medium", "outputFormat": "PhasesTable" }
 ```
 
-On all-provider failure:
+**`200 OK` response body (`EstimationResponse`):**
+```json
+{
+  "result": { "summary": "...", "totalDurationWeeks": 10, "totalCostEur": 12000, "confidencePct": 80, "phases": [ { "name": "Design", "durationWeeks": 4, "costEur": 4000, "confidencePct": 90, "assumptions": ["..."] } ] },
+  "metadata": { "provider": "gemini", "model": "gemini-2.5-flash", "inputTokens": 2471, "outputTokens": 426, "fromCache": false, "durationMs": 3290, "finishReason": "stop", "costEstimateUsd": 0.0008 },
+  "promptVersion": "v2"
+}
 ```
-event: service-degraded
-data: {"error":"All configured LLM providers failed."}
-```
+
+Errors: `400` (invalid request), `500` (result failed business validation), `503` (all providers unavailable).
 
 ---
 

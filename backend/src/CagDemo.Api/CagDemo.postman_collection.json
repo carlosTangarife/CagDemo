@@ -33,39 +33,30 @@
       "name": "Estimation",
       "item": [
         {
-          "name": "GET /estimate (SSE stream)",
+          "name": "POST /estimate",
           "request": {
-            "method": "GET",
+            "method": "POST",
             "header": [
               {
-                "key": "Accept",
-                "value": "text/event-stream"
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{baseUrl}}/estimate?description=The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs.&projectType=web_saas&detailLevel=detailed&outputFormat=phases_table",
-              "host": ["{{baseUrl}}"],
-              "path": ["estimate"],
-              "query": [
-                {
-                  "key": "description",
-                  "value": "The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs."
-                },
-                {
-                  "key": "projectType",
-                  "value": "WebSaaS"
-                },
-                {
-                  "key": "detailLevel",
-                  "value": "Detailed"
-                },
-                {
-                  "key": "outputFormat",
-                  "value": "PhasesTable"
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"The client runs a small e-commerce store and needs a custom inventory management system. Requirements: real-time stock tracking, low-stock alerts via email, supplier management, CSV export, and a dashboard with sales KPIs.\",\n  \"projectType\": \"WebSaaS\",\n  \"detailLevel\": \"Detailed\",\n  \"outputFormat\": \"PhasesTable\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
                 }
-              ]
+              }
             },
-            "description": "Streams an AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nResponse is a Server-Sent Events (SSE) stream. Events:\n  data: {\"text\":\"...\"}                                ← N text chunks\n  event: metadata\\ndata: {\"provider\":\"...\",\"model\":\"...\",\"inputTokens\":N,\"outputTokens\":N,\"fromCache\":false,\"durationMs\":N,\"finishReason\":\"stop\",\"costEstimateUsd\":0.00}  ← final metadata\n  event: done\\ndata: {}\n\nOn all-provider failure:\n  event: service-degraded\\ndata: {\"error\":\"...\"}\n\nNote: Postman renders SSE responses as plain text. Use the browser's EventSource API or curl for real-time streaming."
+            "url": {
+              "raw": "{{baseUrl}}/estimate",
+              "host": ["{{baseUrl}}"],
+              "path": ["estimate"]
+            },
+            "description": "Generates a typed AI-powered software project estimation using Cache-Augmented Generation (CAG).\n\nAccepts an EstimationRequest in the JSON body. Enums (projectType, detailLevel, outputFormat) are sent as strings.\n\nReturns 200 with a typed EstimationResponse:\n  {\n    \"result\": { \"summary\": \"...\", \"totalDurationWeeks\": N, \"totalCostEur\": N, \"confidencePct\": N, \"phases\": [ { \"name\": \"...\", \"durationWeeks\": N, \"costEur\": N, \"confidencePct\": N, \"assumptions\": [\"...\"] } ] },\n    \"metadata\": { \"provider\": \"...\", \"model\": \"...\", \"inputTokens\": N, \"outputTokens\": N, \"fromCache\": false, \"durationMs\": N, \"finishReason\": \"stop\", \"costEstimateUsd\": 0.00 },\n    \"promptVersion\": \"v2\"\n  }\n\nError responses: 400 (invalid request), 500 (result failed business validation), 503 (all providers unavailable)."
           }
         }
       ]

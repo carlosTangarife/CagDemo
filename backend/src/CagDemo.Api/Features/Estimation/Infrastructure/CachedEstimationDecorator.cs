@@ -8,20 +8,20 @@ using Microsoft.Extensions.Logging;
 
 namespace CagDemo.Features.Estimation.Infrastructure;
 
-public class CachedStreamDecorator : IEstimationService
+public class CachedEstimationDecorator : IEstimationService
 {
     private readonly IEstimationService _inner;
     private readonly IDistributedCache _cache;
     private readonly int _ttlSeconds;
-    private readonly ILogger<CachedStreamDecorator> _logger;
+    private readonly ILogger<CachedEstimationDecorator> _logger;
     private readonly IMetricsRecorder _metrics;
     private readonly string _modelFingerprint;
 
-    public CachedStreamDecorator(
+    public CachedEstimationDecorator(
         IEstimationService inner,
         IDistributedCache cache,
         int ttlSeconds,
-        ILogger<CachedStreamDecorator> logger,
+        ILogger<CachedEstimationDecorator> logger,
         IMetricsRecorder metrics,
         string modelFingerprint)
     {

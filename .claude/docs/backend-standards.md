@@ -16,7 +16,7 @@ Features/{Name}/
 **Layer rules:**
 - `Domain` — records, enums, interfaces. Zero dependencies on framework or external libs.
 - `Application` — orchestrators, pure service implementations. Depends only on `Domain`.
-- `Infrastructure` — decorators, adapters, SSE helpers. Implements `Domain` interfaces.
+- `Infrastructure` — decorators, adapters (cache, LLM providers). Implements `Domain` interfaces.
 - `Presentation` — endpoint definitions, DTOs. Minimal logic — delegates to Application.
 
 **Cross-cutting** lives in `Infrastructure/{Module}/`:
@@ -71,7 +71,7 @@ Program.cs
 
 **The decorator chain (registered in GuardrailExtensions):**
 ```
-CachedStreamDecorator        ← outermost (cache check)
+CachedEstimationDecorator    ← outermost (cache check)
   └── ProviderFailoverPipeline   ← middleware (provider failover)
        └── AiEstimationService     ← innermost (LLM call, keyed by provider name)
 ```

@@ -2,58 +2,66 @@
 
 ## What This Is
 
-CagDemo is a proof-of-concept API that generates software project estimations using AI. A project manager pastes raw meeting notes or client requirements, and the system returns a structured cost and time estimate in Markdown — broken down by task, with hours, EUR cost, team composition, and timeline.
+CagDemo is a proof-of-concept API that generates software project estimations using AI. A project manager describes a project (raw meeting notes or client requirements) plus a few typed options, and the system returns a **structured, typed estimate** — a summary, totals (duration, cost, confidence) and a breakdown into phases, each with its own duration, cost, confidence and assumptions.
 
 The core technique is **Cache-Augmented Generation (CAG)**: instead of sending the AI a blank prompt, we inject a set of past estimation examples directly into the context window. This anchors the model's output to a consistent format and rate card, producing estimates that match the team's historical style without fine-tuning.
+
+The LLM is not treated as a free-text generator: the response is bound to a JSON Schema derived from the `EstimationResult` type, so the model behaves like a function with a typed return value.
 
 ---
 
 ## Business Flow
 
 ```
-User pastes meeting notes
+User submits an EstimationRequest (description + projectType + detailLevel + outputFormat)
         ↓
-Check Redis cache (is this exact request already answered?)
+Check Redis cache (is this exact request + context + model already answered?)
         ↓ MISS                          ↓ HIT
-AI generates estimation          Return cached estimation instantly
-(Gemini → OpenAI → Anthropic)
+AI generates a typed EstimationResult   Return cached EstimationResult instantly
+(Gemini → OpenAI → Anthropic failover)
         ↓
-Buffer response → store in Redis
+Serialize result → store in Redis
         ↓
-Stream response to browser in real-time (word by word)
+Return EstimationResponse (result + metadata + promptVersion) as JSON
 ```
 
-**Why cache at the Redis level?** Estimation requests for the same project are often repeated (refreshing the page, multiple team members viewing). The Redis cache avoids redundant LLM calls with zero latency on repeated requests.
+**Why cache at the Redis level?** Estimation requests for the same project are often repeated (refreshing the page, multiple team members viewing). The Redis cache avoids redundant LLM calls with near-zero latency on repeated requests.
 
-**Why stream (SSE)?** Large estimates take 5–15 seconds to generate. Streaming shows the result incrementally so the user sees progress instead of a blank screen.
+**Why a single JSON response (not streaming)?** The endpoint returns the full typed `EstimationResult` in one `200 OK` response. The frontend decides how to present it (phases table, line items, narrative) — presentation never lives in the API.
 
 ---
 
 ## Architecture Overview
 
-The backend uses **Vertical Slice Architecture (VSA)**: each feature owns its endpoint, request types, and business logic. Cross-cutting concerns (caching, resilience, observability) are layered via the Decorator pattern.
+The backend uses **Vertical Slice Architecture (VSA)**: each feature owns its endpoint, request types, and business logic, organized into Clean Architecture layers (`Domain → Application → Infrastructure → Presentation`). Cross-cutting concerns (caching, resilience, observability) are layered via the Decorator pattern.
 
 ### Folder Structure
 
 ```
-backend/
+backend/src/CagDemo.Api/
 ├── Features/
-│   ├── Estimation/       ← GET /estimate  (main feature)
-│   └── Context/          ← GET /estimation-context  (sidebar data)
+│   ├── Estimation/                 ← POST /estimate  (main feature)
+│   │   ├── Domain/                 ← EstimationRequest/Result/Response/Outcome,
+│   │   │                             CallMetadata, IEstimationService, exceptions
+│   │   ├── Application/            ← AiEstimationService, validators, PricingService
+│   │   ├── Infrastructure/        ← CachedEstimationDecorator, ProviderFailoverPipeline
+│   │   └── Presentation/          ← EstimationEndpoint
+│   ├── Context/                    ← GET /estimation-context  (sidebar data)
+│   └── Health/                     ← GET /health
 ├── Infrastructure/
-│   ├── Ai/               ← MEAI wrappers for each LLM provider
-│   ├── Cache/            ← LocalFileCacheService (reads Cache/*.md)
-│   ├── Guardrails/       ← Redis KV cache decorator
-│   ├── Resilience/       ← Multi-provider failover
-│   └── Telemetry.cs      ← OpenTelemetry ActivitySource + Meters
-├── Abstractions/         ← IEstimationService, ICacheService, IEndpoint,
-│                            EstimationUpdate, CallMetadata
-├── Extensions/           ← DI extension methods (LLM, guardrails, OTel)
+│   ├── Ai/                         ← LLM settings, provider config
+│   ├── Cache/                      ← LocalFileCacheService (reads Cache/*.md), Redis settings
+│   ├── Resilience/                 ← error classification + backoff strategies
+│   ├── Templates/                  ← Scriban template renderer
+│   └── Telemetry.cs                ← OpenTelemetry ActivitySource + Meters
+├── Framework/                      ← IEndpoint (reflection-scanned)
+├── Extensions/                     ← DI extension methods (LLM, guardrails, OTel, endpoints)
 ├── Templates/
-│   └── system_prompt.md  ← Prompt template ({cacheContext} replaced at runtime)
+│   ├── v1/{system,user}.j2         ← Scriban prompt templates
+│   └── v2/{system,user,examples}.j2
 ├── Cache/
-│   └── *.md              ← Reference estimation examples (the "cache")
-├── docker-compose.yml    ← Redis + Aspire Dashboard
+│   └── *.md                        ← Reference estimation examples (the CAG "cache")
+├── docker-compose.yml              ← Redis + Aspire Dashboard
 └── appsettings.json
 ```
 
@@ -61,72 +69,75 @@ backend/
 
 ```
 IEstimationService (what endpoints see)
-    └── CachedStreamDecorator       ← Redis KV cache + metrics
-            └── ProviderFailoverPipeline  ← Provider failover
-                    ├── AiEstimationService("gemini")   ← primary
-                    ├── AiEstimationService("openai")   ← secondary
+    └── CachedEstimationDecorator        ← Redis KV cache (cache-aside) + hit/miss metrics
+            └── ProviderFailoverPipeline  ← ordered provider failover + retry/backoff
+                    ├── AiEstimationService("gemini")    ← primary
+                    ├── AiEstimationService("openai")    ← secondary
                     └── AiEstimationService("anthropic") ← tertiary
 ```
 
-Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in DI at startup.
+Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in DI at startup (`GuardrailExtensions` wraps `ProviderFailoverPipeline` in `CachedEstimationDecorator`).
 
 ---
 
-## SSE Streaming Protocol
+## Request / Response Contract
 
-### End-to-End Communication Flow
+`/estimate` is a **`POST`** that receives the `EstimationRequest` in the **JSON body** and returns a typed `EstimationResponse`:
 
 ```
-Browser (EventSource)
-        │  GET /api/estimate?meetingSummary=...
+Browser
+        │  POST /api/estimate   (JSON body)
         ▼
 Next.js Route Handler   ui/app/api/estimate/route.ts
-        │  validates input, proxies to GET http://localhost:5000/estimate?meetingSummary=...
-        │  pipes upstream.body back to browser unchanged
+        │  proxies to POST http://localhost:5000/estimate, returns the JSON unchanged
+        │  (normalizes origin for production + 502 fallback if the backend is unreachable)
         ▼
-.NET Backend   Features/Estimation/EstimationEndpoint.cs
-        │  Content-Type: text/event-stream
-        │
-        ├─ data: {"text":"..."}        × N   ← EstimationUpdate.Text chunks (flushed per chunk)
-        ├─ event: metadata
-        │  data: {"provider":...}      × 1   ← EstimationUpdate.Metadata (DurationMs enriched here)
-        └─ event: done
-           data: {}                    × 1   ← endpoint adds this after the async stream ends
+.NET Backend   Features/Estimation/Presentation/EstimationEndpoint.cs
+        │  validates request (FluentValidation) → calls IEstimationService
+        │  validates the typed result (business coherence) → enriches metadata
         ▼
-Next.js Route Handler
-        │  streams chunks back to browser unchanged
+Browser   ui/app/_components/EstimatorClient.tsx
+        │  await fetch(...).json()  → renders result.phases / result.summary
         ▼
-Browser EventSource listeners   ui/app/_components/EstimatorClient.tsx
-        ├─ es.onmessage            → appends text chunk to output state
-        ├─ "metadata" listener     → sets callMetadata state, records OTel metrics (input/output tokens, duration)
-        ├─ "done" listener         → es.close(), sets status = "done"
-        └─ "service-degraded"      → shows error banner, es.close(), sets status = "error"
 ```
 
-**Why the Next.js proxy?** The browser cannot call `localhost:5000` directly in production — origins don't match. The Next.js route handler (`/api/estimate`) normalizes the origin and also adds input validation and a fallback error response if the backend is unreachable.
+### Request body
 
-### Wire Format
-
-```
-data: {"text":"## Project Estimation\n"}      ← text chunk (N times)
-data: {"text":"| Task | Hours | Cost |\n"}
-
-event: metadata
-data: {"provider":"gemini","model":"gemini-2.5-flash","inputTokens":2471,"outputTokens":426,"fromCache":false,"durationMs":3290}
-
-event: done
-data: {}
+```json
+{
+  "description": "Build a customer portal with SSO and billing",
+  "projectType": "WebSaaS",
+  "detailLevel": "Medium",
+  "outputFormat": "PhasesTable"
+}
 ```
 
-On cache hit, the full text arrives in one chunk followed immediately by metadata with `fromCache: true`.
+Enums (`projectType`, `detailLevel`, `outputFormat`) are accepted as strings (e.g. `"WebSaaS"`). `outputFormat` is only a hint to the prompt — it never changes the shape of the returned `EstimationResult`.
 
-On all-provider failure:
-```
-event: service-degraded
-data: {"error":"All configured LLM providers failed."}
+### Response body
+
+```json
+{
+  "result": {
+    "summary": "## Project Estimation ...",
+    "totalDurationWeeks": 10,
+    "totalCostEur": 12000,
+    "confidencePct": 80,
+    "phases": [
+      { "name": "Design", "durationWeeks": 4, "costEur": 4000, "confidencePct": 90, "assumptions": ["..."] }
+    ]
+  },
+  "metadata": {
+    "provider": "gemini", "model": "gemini-2.5-flash",
+    "inputTokens": 2471, "outputTokens": 426,
+    "fromCache": false, "durationMs": 3290,
+    "finishReason": "stop", "costEstimateUsd": 0.0008
+  },
+  "promptVersion": "v2"
+}
 ```
 
-**Why JSON-encoded text chunks?** Markdown contains raw newlines. A bare `\n` inside an SSE `data:` field breaks the protocol. JSON escapes them safely.
+On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"cache"`/`"redis"`. If all providers fail, the endpoint returns `503` with a problem detail (`ServiceDegradedException`).
 
 ---
 
@@ -139,6 +150,8 @@ data: {"error":"All configured LLM providers failed."}
 | **Google.GenAI** | 1.8.0 | Gemini SDK with native MEAI adapter |
 | **Anthropic SDK** | 12.29.0 | Claude SDK with MEAI adapter |
 | **OpenAI SDK** | via MEAI | GPT models via MEAI wrapper |
+| **Scriban** | — | `.j2` prompt template rendering (`Templates/v1`, `v2`) |
+| **FluentValidation** | — | Request and result coherence validation |
 | **Microsoft.Extensions.Caching.StackExchangeRedis** | 8.0.0 | `IDistributedCache` backed by Redis |
 | **OpenTelemetry** | 1.11.x | Traces, metrics, logs exported via OTLP |
 | **Aspire Dashboard** | 9.0 (Docker) | Local observability UI (traces + metrics + logs) |
@@ -146,7 +159,7 @@ data: {"error":"All configured LLM providers failed."}
 
 ### Why MEAI?
 
-MEAI (`Microsoft.Extensions.AI`) is the key architectural decision for LLM integration. It provides a single `IChatClient` interface that all providers implement. Switching from Gemini to OpenAI to Anthropic requires **zero code changes** — only configuration. The `GetStreamingResponseAsync` API works identically across providers, including token usage reporting via `UsageContent`.
+MEAI (`Microsoft.Extensions.AI`) is the key architectural decision for LLM integration. It provides a single `IChatClient` interface that all providers implement. Switching from Gemini to OpenAI to Anthropic requires **zero code changes** — only configuration. The `GetResponseAsync<EstimationResult>` API (with `useJsonSchemaResponseFormat: true`) works identically across providers: MEAI derives the JSON Schema from `EstimationResult`, attaches it with each provider's native mechanism (Structured Outputs on OpenAI, forced tool-use on Anthropic, JSON-via-prompt fallback elsewhere), retries on schema mismatch, and reports token usage via `UsageContent`.
 
 ### Why CAG instead of RAG?
 
@@ -158,6 +171,8 @@ MEAI (`Microsoft.Extensions.AI`) is the key architectural decision for LLM integ
 | Cache invalidation | Model fingerprint hash | Re-embedding required |
 
 The system is designed with `ICacheService` as the seam — replacing `LocalFileCacheService` with a vector-search implementation is the planned evolution to RAG.
+
+> **Two distinct "caches" in this system** — don't confuse them: `ICacheService` / `LocalFileCacheService` reads the CAG **context** (`Cache/*.md`) injected into every prompt, while `IDistributedCache` (Redis, behind `CachedEstimationDecorator`) caches the **LLM response** keyed by request + context + model fingerprint.
 
 ---
 
@@ -182,15 +197,15 @@ docker compose up -d
 
 ```bash
 cd backend
-ASPNETCORE_ENVIRONMENT=Development dotnet run
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/CagDemo.Api/CagDemo.csproj
 ```
 
-| URL | Purpose |
-|---|---|
-| `http://localhost:5000/estimate?meetingSummary=...` | Main SSE endpoint |
-| `http://localhost:5000/estimation-context` | System prompt + cache files (for UI sidebar) |
-| `http://localhost:5000/health` | Health check |
-| `http://localhost:5000/swagger` | API documentation (dev only) |
+| URL | Method | Purpose |
+|---|---|---|
+| `http://localhost:5000/estimate` | POST | Main endpoint — typed `EstimationRequest` body → `EstimationResponse` JSON |
+| `http://localhost:5000/estimation-context` | GET | System prompt + cache files (for UI sidebar) |
+| `http://localhost:5000/health` | GET | Health check |
+| `http://localhost:5000/swagger` | GET | API documentation (dev only) |
 
 > API keys go in `appsettings.Development.json` (git-ignored). Never commit them.
 
@@ -213,12 +228,12 @@ Open `http://localhost:18888` after `docker compose up -d`.
 Every Redis entry uses a 3-segment composite key:
 
 ```
-estimation:{summaryHash}:{contextHash}:{modelFingerprint}
+estimation:{requestHash}:{contextHash}:{modelFingerprint}
 ```
 
-- **summaryHash** — SHA256 of the normalized meeting summary (lowercase, trimmed)
-- **contextHash** — SHA256 of the full Cache/*.md content (invalidates when examples change)
-- **modelFingerprint** — first 8 hex chars of SHA256(provider + model + system_prompt.md) — computed once at startup; changes when model or prompt template changes
+- **requestHash** — SHA256 of the normalized request (`EstimationRequest.ToCacheKey()`)
+- **contextHash** — SHA256 of the full `Cache/*.md` content (invalidates when examples change)
+- **modelFingerprint** — first 8 hex chars of SHA256(provider + model + prompt version + `system.j2` + `user.j2` + `examples.j2`) — computed once at startup; changes when the model or any prompt template changes
 
 This ensures stale cache entries are never served after a deployment that changes the model or prompt.
 
@@ -232,6 +247,7 @@ This ensures stale cache entries are never served after a deployment that change
     "Gemini":    { "Enabled": true,  "ApiKey": "", "Model": "gemini-2.5-flash" },
     "OpenAI":    { "Enabled": true,  "ApiKey": "", "Model": "gpt-4o-mini" },
     "Anthropic": { "Enabled": false, "ApiKey": "", "Model": "claude-sonnet-4-6" },
+    "PromptVersion": "v2",
     "Resilience": {
       "PrimaryProvider":   "gemini",
       "SecondaryProvider": "openai",
@@ -262,12 +278,12 @@ No other files change.
 
 ## Adding a New Endpoint
 
-1. Create `Features/{Name}/{Name}Endpoint.cs` implementing `IEndpoint`
+1. Create `Features/{Name}/Presentation/{Name}Endpoint.cs` implementing `IEndpoint`
 2. Done — the reflection scanner picks it up automatically
 
-## Adding Knowledge to the Cache
+## Adding Knowledge to the Cache (CAG context)
 
-Drop any `.md` file into `Cache/`. The `.csproj` copies it to the output directory. No code changes needed. The next request will produce a different `contextHash` and bypass the Redis cache.
+Drop any `.md` file into `Cache/`. The `.csproj` copies it to the output directory. No code changes needed. The next request produces a different `contextHash` and bypasses the Redis response cache.
 
 ---
 

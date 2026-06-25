@@ -10,7 +10,7 @@ using Xunit;
 
 namespace CagDemo.Tests.Features.Estimation;
 
-public class CachedStreamDecoratorTests
+public class CachedEstimationDecoratorTests
 {
     private static EstimationResult Result() => new(
         Summary: "cached",
@@ -22,8 +22,8 @@ public class CachedStreamDecoratorTests
     private static EstimationRequest Request() =>
         new("Build a real web application now", ProjectType.WebSaaS, DetailLevel.Medium, OutputFormat.PhasesTable);
 
-    private static CachedStreamDecorator BuildDecorator(IEstimationService inner, IDistributedCache cache) =>
-        new(inner, cache, ttlSeconds: 60, NullLogger<CachedStreamDecorator>.Instance, Substitute.For<IMetricsRecorder>(), "fingerprint");
+    private static CachedEstimationDecorator BuildDecorator(IEstimationService inner, IDistributedCache cache) =>
+        new(inner, cache, ttlSeconds: 60, NullLogger<CachedEstimationDecorator>.Instance, Substitute.For<IMetricsRecorder>(), "fingerprint");
 
     [Fact]
     public async Task CacheHit_Returns_Deserialized_Without_Calling_Inner()
