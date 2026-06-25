@@ -12,8 +12,12 @@ import type {
   OutputFormat,
   EstimationResponse,
   EstimationResult,
+  EstimationStatus,
+  ApiErrorCode,
   CallMetadata,
 } from "@/types";
+import { RejectionCard } from "./RejectionCard";
+import { DeclinedCard } from "./DeclinedCard";
 
 const PROJECT_TYPES: { value: ProjectType; label: string }[] = [
   { value: "MobileApp", label: "Mobile App" },
@@ -57,6 +61,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
   const [response, setResponse] = useState<EstimationResponse | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<ApiErrorCode | string | null>(null);
 
   const MIN_DESC = 20;
   const MAX_DESC = 2000;
@@ -70,6 +75,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
 
     setResponse(null);
     setErrorMessage(null);
+    setErrorCode(null);
     setStatus("loading");
 
     try {
@@ -91,6 +97,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
           (data && (data.error || data.detail || data.title)) ||
           "The service is temporarily unavailable. Please try again later.";
         setErrorMessage(message);
+        setErrorCode((data && data.code) || null);
         setStatus("error");
         return;
       }
@@ -110,6 +117,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
     setOutputFormat("PhasesTable");
     setResponse(null);
     setErrorMessage(null);
+    setErrorCode(null);
     setStatus("idle");
   }, []);
 
@@ -228,15 +236,21 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
           </section>
         )}
 
+        {/* Channel 1 — errors (4xx/5xx): pick the message by stable `code`. */}
         {status === "error" && errorMessage && (
-          <section className="rounded-lg bg-gray-900 border border-gray-700 p-6">
-            <p className="text-sm text-red-400 bg-red-950/40 border border-red-800 rounded-md px-4 py-3">
-              {errorMessage}
-            </p>
-          </section>
+          <RejectionCard code={errorCode} message={errorMessage} />
         )}
 
-        {result && status === "done" && (
+        {/* Channel 2 — a 200 that is a graceful decline (out-of-scope / insufficient info). */}
+        {result && status === "done" && result.status !== "Estimated" && (
+          <DeclinedCard
+            status={result.status as Exclude<EstimationStatus, "Estimated">}
+            message={result.summary}
+          />
+        )}
+
+        {/* Channel 2 — a real estimate. */}
+        {result && status === "done" && result.status === "Estimated" && (
           <section className="rounded-lg bg-gray-900 border border-gray-700 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Estimation</span>

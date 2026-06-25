@@ -248,6 +248,27 @@ public class ProviderFailoverPipelineTests
         metrics.Received().RecordLlmError("primary", "server_error");
     }
 
+    [Fact]
+    public async Task IncoherentEstimation_Propagates_WithoutFailover()
+    {
+        var primary = Substitute.For<IEstimationService>();
+        primary.ExecuteAsync(Arg.Any<EstimationRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<EstimationOutcome>(_ => throw new IncoherentEstimationException("totals do not match"));
+        var secondary = Substitute.For<IEstimationService>();
+
+        var classifier = Substitute.For<IErrorClassifier>();
+        IServiceProvider sp = ProviderWith(("primary", primary), ("secondary", secondary));
+        var pipeline = Build(sp, classifier, maxRetries: 3, "primary", "secondary");
+
+        await Assert.ThrowsAsync<IncoherentEstimationException>(() => pipeline.ExecuteAsync(Request(), "context"));
+
+        // D4: a content/business failure is terminal — the next provider is never tried,
+        // and the transport classifier is not even consulted.
+        await primary.Received(1).ExecuteAsync(Arg.Any<EstimationRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await secondary.DidNotReceive().ExecuteAsync(Arg.Any<EstimationRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        classifier.DidNotReceive().Classify(Arg.Any<Exception>());
+    }
+
     private static EstimationRequest Request() =>
         new("Build a real web application now", ProjectType.WebSaaS, DetailLevel.Medium, OutputFormat.PhasesTable);
 }

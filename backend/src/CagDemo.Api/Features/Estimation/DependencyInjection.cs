@@ -8,6 +8,7 @@ using CagDemo.Infrastructure.Ai;
 using CagDemo.Infrastructure.Cache;
 using CagDemo.Infrastructure.Resilience;
 using CagDemo.Infrastructure.Templates;
+using FluentValidation;
 using Google.GenAI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Distributed;
@@ -159,8 +160,15 @@ public static class DependencyInjection
             .Build(sp);
 
         ITemplateRenderer renderer = sp.GetRequiredService<ITemplateRenderer>();
-        string promptVersion = sp.GetRequiredService<IOptions<LlmSettings>>().Value.PromptVersion;
+        LlmSettings llm = sp.GetRequiredService<IOptions<LlmSettings>>().Value;
+        IMetricsRecorder metrics = sp.GetRequiredService<IMetricsRecorder>();
 
-        return new AiEstimationService(client, renderer, promptVersion, options, name, model);
+        // The service is a (keyed) singleton, so it must not capture the scoped DI validator.
+        // EstimationResultValidator is stateless — a fresh instance is the correct, captive-free choice.
+        IValidator<EstimationResult> validator = new EstimationResultValidator();
+
+        return new AiEstimationService(
+            client, renderer, llm.PromptVersion, validator, metrics,
+            llm.Resilience.MaxContentRetries, options, name, model);
     }
 }

@@ -43,12 +43,30 @@ export type Phase = {
   assumptions: string[];
 };
 
+// Outcome discriminator. "Estimated" → a real estimate; the others are graceful declines (200).
+export type EstimationStatus = "Estimated" | "OutOfScope" | "InsufficientInfo";
+
 export type EstimationResult = {
+  status: EstimationStatus;
   summary: string;
   totalDurationWeeks: number;
   totalCostEur: number;
   confidencePct: number;
   phases: Phase[];
+};
+
+// Uniform error payload returned by the API for every 4xx/5xx. `code` is the stable discriminator.
+export type ApiErrorCode =
+  | "validation"
+  | "moderation_flagged"
+  | "prompt_injection"
+  | "pii_detected"
+  | "incoherent"
+  | "degraded";
+
+export type ApiError = {
+  error: string;
+  code: ApiErrorCode | string;
 };
 
 export type EstimationResponse = {

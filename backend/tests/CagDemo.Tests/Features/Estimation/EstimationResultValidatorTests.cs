@@ -76,4 +76,56 @@ public class EstimationResultValidatorTests
         var validation = _validator.Validate(result);
         Assert.False(validation.IsValid);
     }
+
+    private static EstimationResult Declined(EstimationStatus status) => new(
+        Summary: "Out of scope: not a software project",
+        TotalDurationWeeks: 0,
+        TotalCostEur: 0,
+        ConfidencePct: 0,
+        Phases: [])
+    { Status = status };
+
+    [Theory]
+    [InlineData(EstimationStatus.OutOfScope)]
+    [InlineData(EstimationStatus.InsufficientInfo)]
+    public void Declined_With_Empty_Phases_And_Zero_Totals_Is_Valid(EstimationStatus status)
+    {
+        var validation = _validator.Validate(Declined(status));
+        Assert.True(validation.IsValid);
+    }
+
+    [Fact]
+    public void Estimated_With_Empty_Phases_Is_Invalid()
+    {
+        var result = Coherent() with { Phases = [], TotalDurationWeeks = 0, TotalCostEur = 0 };
+        var validation = _validator.Validate(result);
+        Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public void Declined_With_Phases_Is_Invalid()
+    {
+        var result = Declined(EstimationStatus.OutOfScope) with
+        {
+            Phases = [new Phase("Design", 4, 4_000, 90, ["assumption"])]
+        };
+        var validation = _validator.Validate(result);
+        Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public void Declined_With_NonZero_Totals_Is_Invalid()
+    {
+        var result = Declined(EstimationStatus.OutOfScope) with { TotalDurationWeeks = 5, TotalCostEur = 5_000 };
+        var validation = _validator.Validate(result);
+        Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public void Declined_With_Empty_Summary_Is_Invalid()
+    {
+        var result = Declined(EstimationStatus.OutOfScope) with { Summary = "" };
+        var validation = _validator.Validate(result);
+        Assert.False(validation.IsValid);
+    }
 }

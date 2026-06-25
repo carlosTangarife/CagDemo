@@ -91,7 +91,9 @@ One line each — full rationale lives in the backend README (*Why MEAI* / *Why 
 | GET | `/health` | Health check |
 | GET | `/swagger` | Swagger UI (Development only) |
 
-Errors: `400` (invalid request), `502` (the LLM returned an incoherent result — fails business-coherence validation), `503` (all providers unavailable).
+Every error response carries `{ error, code }` (stable `code` discriminator). Errors: `400` `code: validation` (invalid request) / `code: moderation_flagged|prompt_injection|pii_detected` (input guardrail), `502` `code: incoherent` (the LLM returned an incoherent result after content retries), `503` `code: degraded` (all providers unavailable).
+
+A `200` carries `result.status` ∈ `Estimated | OutOfScope | InsufficientInfo`. The last two are **graceful declines** (empty phases, zero totals, explanatory summary) — not errors. Guardrails: input moderation (`IInputModerator`) runs **before** the cache; output validation runs **inside** `AiEstimationService` with a content-retry loop, so only valid results are cached. Coherent hallucinations are not yet caught (needs LLM-as-judge).
 
 Full request/response JSON contract → backend README *Request / Response Contract*.
 

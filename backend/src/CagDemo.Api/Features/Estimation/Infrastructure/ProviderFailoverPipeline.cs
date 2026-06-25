@@ -126,6 +126,13 @@ public class ProviderFailoverPipeline : IEstimationService
             {
                 throw;
             }
+            catch (IncoherentEstimationException)
+            {
+                // Content/business failure after the inner content-retries. A different provider
+                // won't help — the input is the likely cause (D4) — so propagate unchanged (→ 502)
+                // instead of failing over or retrying.
+                throw;
+            }
             catch (Exception ex)
             {
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Message);

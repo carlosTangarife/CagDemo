@@ -63,6 +63,25 @@ public class CachedEstimationDecoratorTests
     }
 
     [Fact]
+    public async Task IncoherentResult_From_Inner_Is_Never_Cached()
+    {
+        // Validation now lives inside the inner service, which throws on incoherent output instead
+        // of returning it. The decorator must propagate and write nothing to Redis.
+        var inner = Substitute.For<IEstimationService>();
+        inner.ExecuteAsync(Arg.Any<EstimationRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<EstimationOutcome>(_ => throw new IncoherentEstimationException("totals do not match"));
+        var cache = Substitute.For<IDistributedCache>();
+        cache.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((byte[]?)null);
+
+        var decorator = BuildDecorator(inner, cache);
+
+        await Assert.ThrowsAsync<IncoherentEstimationException>(() => decorator.ExecuteAsync(Request(), "context"));
+
+        await cache.DidNotReceive().SetAsync(
+            Arg.Any<string>(), Arg.Any<byte[]>(), Arg.Any<DistributedCacheEntryOptions>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void SerializeRequest_ProducesValidJson_WithEnumsAsStrings()
     {
         var request = new EstimationRequest("Test description", ProjectType.MobileApp, DetailLevel.Detailed, OutputFormat.LineItems);

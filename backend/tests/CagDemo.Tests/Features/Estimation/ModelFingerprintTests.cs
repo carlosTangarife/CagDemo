@@ -94,6 +94,28 @@ public sealed class ModelFingerprintTests : IDisposable
     }
 
     [Fact]
+    public void Compute_DiffersBetween_V2_And_V3_PromptVersions()
+    {
+        // v3 adds the <scope>/<honesty> block, so switching PromptVersion must self-invalidate the
+        // cache (different fingerprint) — both because the version string and the system content differ.
+        string v3dir = Path.Combine(_root, "Templates", "v3");
+        Directory.CreateDirectory(v3dir);
+        File.WriteAllText(Path.Combine(v3dir, "system.j2"), "system body\n<scope>set status</scope>");
+        File.WriteAllText(Path.Combine(v3dir, "user.j2"), "user body");
+        File.WriteAllText(Path.Combine(v3dir, "examples.j2"), "examples body");
+
+        var v2Settings = Settings();
+        var v3Settings = new LlmSettings
+        {
+            Gemini = new ProviderSettings { Model = "gemini-2.5-flash" },
+            PromptVersion = "v3",
+            Resilience = new ResilienceSettings { PrimaryProvider = "gemini" }
+        };
+
+        Assert.NotEqual(ModelFingerprint.Compute(v2Settings, _root), ModelFingerprint.Compute(v3Settings, _root));
+    }
+
+    [Fact]
     public void Compute_UnknownPrimaryProvider_FallsBackToUnknownModel()
     {
         var withUnknown = new LlmSettings

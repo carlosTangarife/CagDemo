@@ -27,7 +27,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.AddObservability();
-builder.Services.AddSharedInfrastructure();
+builder.Services.AddSharedInfrastructure(builder.Configuration);
 builder.Services.AddEstimationFeature(builder.Configuration);
 builder.Services.AddValidatorsFromAssemblyContaining<EstimationRequestValidator>();
 builder.Services.AddEndpoints(Assembly.GetExecutingAssembly());

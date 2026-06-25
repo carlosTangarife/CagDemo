@@ -236,6 +236,29 @@ async function generate(request: EstimationRequest) {
 
 The frontend decides how to render the typed result — a phases table from `response.result.phases`, or narrative from `response.result.summary`. Presentation never lives in the API.
 
+### Two-channel state contract (guardrails)
+
+The user's state is routed through **two discriminators**, one per channel:
+
+| Channel | Discriminator | Render |
+|---|---|---|
+| Error (4xx/5xx) | `code` in `{ error, code }` | `RejectionCard` — copy keyed on `code` (`moderation_flagged`, `prompt_injection`, `pii_detected`, `validation`, `incoherent`, `degraded`) |
+| Success (200) | `result.status` | `DeclinedCard` for `OutOfScope` / `InsufficientInfo` (a graceful decline — not an error); `PhasesTable` for `Estimated` |
+
+```tsx
+if (!res.ok) {
+  const { error, code } = await res.json();
+  return <RejectionCard code={code} message={error} />;     // branch on code, never parse the message
+}
+const { result } = await res.json();
+if (result.status !== "Estimated") {
+  return <DeclinedCard status={result.status} message={result.summary} />;
+}
+return <PhasesTable phases={result.phases} />;
+```
+
+A graceful decline (`OutOfScope` / `InsufficientInfo`) is a **200**, not an error — show a clear message, not a red error box.
+
 ---
 
 ## State Management

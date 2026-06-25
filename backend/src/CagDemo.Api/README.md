@@ -126,6 +126,7 @@ Enums (`projectType`, `detailLevel`, `outputFormat`) are accepted as strings (e.
 ```json
 {
   "result": {
+    "status": "Estimated",
     "summary": "## Project Estimation ...",
     "totalDurationWeeks": 10,
     "totalCostEur": 12000,
@@ -140,13 +141,27 @@ Enums (`projectType`, `detailLevel`, `outputFormat`) are accepted as strings (e.
     "fromCache": false, "durationMs": 3290,
     "finishReason": "stop", "costEstimateUsd": 0.0008
   },
-  "promptVersion": "v2"
+  "promptVersion": "v3"
 }
 ```
 
 On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"cache"`/`"redis"`.
 
-**Error responses:** `400` (request fails `EstimationRequestValidator`), `502` (the LLM returned a result that fails business-coherence validation — `IncoherentEstimationException`, mapped to *Bad Gateway* because the bad data came from upstream), `503` (all providers exhausted — `ServiceDegradedException`).
+**`result.status` discriminates the outcome** (Layer 5 + prompt robustness):
+- `Estimated` — a real estimate, with phases and non-zero totals (rules above apply).
+- `OutOfScope` — the request is not a software project; declined gracefully with empty `phases`, zero totals, and an explanatory `summary`. Still a `200`.
+- `InsufficientInfo` — software but too vague to estimate; declined gracefully the same way.
+
+**Error responses** share the shape `{ "error": "...", "code": "..." }` so the frontend branches on a stable `code`:
+
+| Status | `code` | Cause |
+|---|---|---|
+| `400` | `validation` | Request fails `EstimationRequestValidator` |
+| `400` | `moderation_flagged` / `prompt_injection` / `pii_detected` | Input guardrail (`IInputModerator`, Layer 2) tripped in enforcing mode |
+| `502` | `incoherent` | The LLM could not return a coherent result after content retries (`IncoherentEstimationException`) — *Bad Gateway* because the bad data came from upstream |
+| `503` | `degraded` | All providers exhausted (`ServiceDegradedException`) |
+
+**Guardrail pipeline (defense in depth):** input moderation runs *before* the cache lookup (an unsafe input never gets a fast cached answer); output business-validation runs *inside* `AiEstimationService` with a content-retry loop (re-ask the model with the validation error appended, up to `MaxContentRetries`), so only valid results are ever cached. Content retries are distinct from the transport retries in `ProviderFailoverPipeline`. A coherent-but-hallucinated result that sums correctly is **not** caught — that needs LLM-as-judge (not yet implemented).
 
 ---
 
@@ -159,8 +174,8 @@ On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"c
 | **Google.GenAI** | 1.8.0 | Gemini SDK with native MEAI adapter |
 | **Anthropic SDK** | 12.29.0 | Claude SDK with MEAI adapter |
 | **OpenAI SDK** | via MEAI | GPT models via MEAI wrapper |
-| **Scriban** | — | `.j2` prompt template rendering (`Templates/v1`, `v2`) |
-| **FluentValidation** | — | Request and result coherence validation |
+| **Scriban** | — | `.j2` prompt template rendering (`Templates/v1`, `v2`, `v3`) |
+| **FluentValidation** | — | Request and status-aware result coherence validation |
 | **Microsoft.Extensions.Caching.StackExchangeRedis** | 8.0.0 | `IDistributedCache` backed by Redis |
 | **OpenTelemetry** | 1.11.x | Traces, metrics, logs exported via OTLP |
 | **Aspire Dashboard** | 9.0 (Docker) | Local observability UI (traces + metrics + logs) |

@@ -58,4 +58,12 @@ public static class Telemetry
     public static readonly Counter<long> FallbackAttempts = _meter.CreateCounter<long>(
         "cagdemo.provider.fallbacks",
         description: "Fallback attempts with source and destination provider");
+
+    public static readonly Counter<long> GuardrailTriggers = _meter.CreateCounter<long>(
+        "cagdemo.guardrail.triggers",
+        description: "Input/output guardrail triggers by type and action (shadow/enforce)");
+
+    public static readonly Counter<long> ContentRetries = _meter.CreateCounter<long>(
+        "cagdemo.llm.content_retries",
+        description: "Content-level retries (output failed business validation, re-asked the model)");
 }

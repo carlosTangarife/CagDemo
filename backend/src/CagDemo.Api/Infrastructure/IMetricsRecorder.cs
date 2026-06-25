@@ -11,4 +11,6 @@ public interface IMetricsRecorder
     void RecordRetry(string provider, int attempt);
     void RecordLlmError(string provider, string errorType);
     void RecordFallbackAttempt(string fromProvider, string toProvider);
+    void RecordGuardrailTrigger(string type, string action);
+    void RecordContentRetry(string provider, int attempt, string reason);
 }

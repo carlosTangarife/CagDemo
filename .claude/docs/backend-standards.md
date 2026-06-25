@@ -117,3 +117,31 @@ Changing a template changes the `modelFingerprint`, so existing Redis entries ar
 ### Add CAG reference examples
 Drop any `.md` file into `Cache/` (the `.csproj` glob copies it to output). No code change — the next request
 gets a different `contextHash` and bypasses the Redis response cache.
+
+### Add an input guardrail (Layer 2 — moderation / injection / PII)
+1. Extend `Infrastructure/Moderation/InputModerator.cs` with the new check (a heuristic, or a new
+   `IContentModerationClient` for an external API).
+2. Declare the **fail policy** explicitly. For a hard block: call `Handle(code, message)` — it records
+   `RecordGuardrailTrigger` and throws `InputModerationException` (mapped to `400 + code`) unless
+   `ShadowMode` is on. Add the `code` to `Framework/ApiError.cs` → `ApiErrorCodes`.
+3. Guardrails run in `EstimationEndpoint` **before** `EstimationHandler` (pre-cache) — keep it that way,
+   or an unsafe input gets a fast cached answer.
+4. Ship new guardrails with `ShadowMode = true` first ("log first, block later"), watch the
+   `cagdemo.guardrail.triggers` metric, then switch to enforcing.
+
+### Output validation & the content-retry loop (Layer 5 + fix/retry)
+- Business rules live in `EstimationResultValidator` and are **status-aware**: full coherence rules when
+  `Status == Estimated`; empty-phases/zero-totals when declined. A valid decline is not an error.
+- The retry loop lives **inside `AiEstimationService`** (it owns the `ChatMessage` list — the only place
+  that can append the validation error and re-ask, Instructor-style). This is **content** retry,
+  governed by `MaxContentRetries` — distinct from the **transport** retry in `ProviderFailoverPipeline`
+  (`MaxRetriesPerProvider`, rate-limit/timeout/5xx). Don't conflate them.
+- Exhausting content retries throws `IncoherentEstimationException`, which `ProviderFailoverPipeline`
+  **propagates without failover** (a different provider won't fix incoherent output — D4) → `502 code: incoherent`.
+- Because validation is inside the inner service, only valid results ever reach the cache decorator.
+
+### Change the result contract / add a declined outcome
+`EstimationResult.Status` (`EstimationStatus`) is the discriminator for graceful degradation. To represent
+a new degraded outcome, add an enum value and a `When(...)` branch in `EstimationResultValidator`; the
+frontend branches on `result.status`. A coherent hallucination that sums correctly is **not** caught by
+any current layer — that requires LLM-as-judge (not yet implemented).

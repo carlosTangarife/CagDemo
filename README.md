@@ -79,7 +79,7 @@ Few-shot examples included in the system prompt.
 | GET | `/estimation-context` | System prompt + cache files for UI sidebar |
 | GET | `/health` | Health check |
 
-`/estimate` errors: `400` (invalid request), `502` (the LLM returned an incoherent result), `503` (all providers unavailable). Full request/response contract → [`backend/src/CagDemo.Api/README.md`](backend/src/CagDemo.Api/README.md).
+`/estimate` errors carry `{ error, code }`: `400` (`validation`, or `moderation_flagged`/`prompt_injection`/`pii_detected` from the input guardrail), `502` (`incoherent` — the LLM result failed coherence after retries), `503` (`degraded` — all providers unavailable). A `200` carries `result.status` (`Estimated`, or a graceful `OutOfScope`/`InsufficientInfo` decline). Full request/response contract → [`backend/src/CagDemo.Api/README.md`](backend/src/CagDemo.Api/README.md).
 
 ## Getting Started
 

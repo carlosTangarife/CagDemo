@@ -47,4 +47,14 @@ public class MetricsRecorder : IMetricsRecorder
     {
         Telemetry.FallbackAttempts.Add(1, new TagList { { "from_provider", fromProvider }, { "to_provider", toProvider } });
     }
+
+    public void RecordGuardrailTrigger(string type, string action)
+    {
+        Telemetry.GuardrailTriggers.Add(1, new TagList { { "type", type }, { "action", action } });
+    }
+
+    public void RecordContentRetry(string provider, int attempt, string reason)
+    {
+        Telemetry.ContentRetries.Add(1, new TagList { { "provider", provider }, { "attempt", attempt }, { "reason", reason } });
+    }
 }
