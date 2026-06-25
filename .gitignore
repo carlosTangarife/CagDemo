@@ -484,8 +484,9 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-backend/appsettings.json
-backend/appsettings.*.json
+# Environment-specific appsettings carry secrets (any depth, e.g. backend/src/CagDemo.Api/).
+# The base appsettings.json stays tracked — it holds config with empty secret placeholders.
+**/appsettings.*.json
 ui/.env.local
 ui/.env*.local
 .dev-pids
