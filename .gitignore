@@ -487,3 +487,4 @@ backend/appsettings.json
 backend/appsettings.*.json
 ui/.env.local
 ui/.env*.local
+.dev-pids
