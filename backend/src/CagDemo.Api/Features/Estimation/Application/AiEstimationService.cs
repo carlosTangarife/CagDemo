@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using CagDemo.Features.Estimation.Domain;
 using CagDemo.Infrastructure.Templates;
 using Microsoft.Extensions.AI;
@@ -30,10 +29,10 @@ public class AiEstimationService : IEstimationService
         _model = model;
     }
 
-    public async IAsyncEnumerable<EstimationUpdate> ExecuteAsync(
+    public async Task<EstimationOutcome> ExecuteAsync(
         EstimationRequest request,
         string cacheContext,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Description))
         {
@@ -49,44 +48,23 @@ public class AiEstimationService : IEstimationService
             new(ChatRole.User, userPrompt)
         ];
 
-        int inputTokens = 0;
-        int outputTokens = 0;
-        string? finishReason = null;
+        // MEAI derives the JSON Schema from EstimationResult, attaches it with the
+        // provider's native mechanism, and retries if the JSON doesn't fit.
+        ChatResponse<EstimationResult> response = await _client.GetResponseAsync<EstimationResult>(
+            messages, _defaultOptions, useJsonSchemaResponseFormat: true, cancellationToken: cancellationToken);
 
-        await foreach (ChatResponseUpdate update in _client
-            .GetStreamingResponseAsync(messages, _defaultOptions, cancellationToken))
-        {
-            if (update.FinishReason is { } reason)
-            {
-                finishReason = reason.ToString();
-            }
+        EstimationResult result = response.Result; // throws if it can't deserialize after retries
 
-            if (!string.IsNullOrEmpty(update.Text))
-            {
-                yield return new EstimationUpdate(Text: update.Text);
-            }
-
-            if (update.Contents is { Count: > 0 } contents)
-            {
-                foreach (AIContent content in contents)
-                {
-                    if (content is UsageContent usageContent)
-                    {
-                        inputTokens = (int)(usageContent.Details.InputTokenCount ?? inputTokens);
-                        outputTokens = (int)(usageContent.Details.OutputTokenCount ?? outputTokens);
-                    }
-                }
-            }
-        }
-
-        yield return new EstimationUpdate(Metadata: new CallMetadata(
+        var metadata = new CallMetadata(
             Provider: _provider,
             Model: _model,
-            InputTokens: inputTokens,
-            OutputTokens: outputTokens,
+            InputTokens: (int)(response.Usage?.InputTokenCount ?? 0),
+            OutputTokens: (int)(response.Usage?.OutputTokenCount ?? 0),
             FromCache: false,
             DurationMs: 0,
-            FinishReason: finishReason,
-            CostEstimateUsd: 0));
+            FinishReason: response.FinishReason?.ToString(),
+            CostEstimateUsd: 0);
+
+        return new EstimationOutcome(result, metadata);
     }
 }

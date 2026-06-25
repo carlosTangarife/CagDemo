@@ -1,10 +1,17 @@
 using System.Reflection;
+using System.Text.Json.Serialization;
 using CagDemo.Extensions;
 using CagDemo.Features.Estimation.Application;
 using CagDemo.Features.Estimation.Domain;
 using FluentValidation;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Bind/serialize enums as strings (e.g. "WebSaaS") in request bodies and responses.
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
 
 builder.Services.AddCors(options =>
 {

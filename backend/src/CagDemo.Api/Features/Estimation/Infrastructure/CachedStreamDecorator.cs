@@ -1,6 +1,6 @@
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using CagDemo.Features.Estimation.Domain;
 using CagDemo.Infrastructure;
 using Microsoft.Extensions.Caching.Distributed;
@@ -34,49 +34,37 @@ public class CachedStreamDecorator : IEstimationService
         _logger.LogInformation("[Cache] Model fingerprint: {Fingerprint}", _modelFingerprint);
     }
 
-    public async IAsyncEnumerable<EstimationUpdate> ExecuteAsync(
+    public async Task<EstimationOutcome> ExecuteAsync(
         EstimationRequest request,
         string cacheContext,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
         string key = BuildKey(request, cacheContext, _modelFingerprint);
 
-        string? cached = await TryGetAsync(key, cancellationToken);
+        EstimationResult? cached = await TryGetAsync(key, cancellationToken);
         if (cached is not null)
         {
             _metrics.RecordCacheHit();
             _logger.LogInformation("[Cache] HIT {Key}", key);
-            yield return new EstimationUpdate(Text: cached);
-            yield return new EstimationUpdate(Metadata: new CallMetadata(
+            return new EstimationOutcome(cached, new CallMetadata(
                 Provider: "cache", Model: "redis", InputTokens: 0, OutputTokens: 0,
                 FromCache: true, DurationMs: 0, FinishReason: null, CostEstimateUsd: 0));
-            yield break;
         }
 
         _metrics.RecordCacheMiss();
         _logger.LogInformation("[Cache] MISS {Key}", key);
-        var buffer = new StringBuilder();
 
-        await foreach (EstimationUpdate update in _inner.ExecuteAsync(request, cacheContext, cancellationToken))
-        {
-            if (update.Text is not null)
-            {
-                buffer.Append(update.Text);
-                yield return update;
-            }
-            else if (update.Metadata is not null)
-            {
-                await TrySetAsync(key, buffer.ToString());
-                yield return update;
-            }
-        }
+        EstimationOutcome outcome = await _inner.ExecuteAsync(request, cacheContext, cancellationToken);
+        await TrySetAsync(key, JsonSerializer.Serialize(outcome.Result));
+        return outcome;
     }
 
-    private async Task<string?> TryGetAsync(string key, CancellationToken ct)
+    private async Task<EstimationResult?> TryGetAsync(string key, CancellationToken ct)
     {
         try
         {
-            return await _cache.GetStringAsync(key, ct);
+            string? json = await _cache.GetStringAsync(key, ct);
+            return json is null ? null : JsonSerializer.Deserialize<EstimationResult>(json);
         }
         catch (Exception ex)
         {

@@ -3,40 +3,26 @@ export const dynamic = 'force-dynamic';
 import type { NextRequest } from 'next/server';
 const BACKEND_URL = process.env.API_URL ?? 'http://localhost:5000';
 
-export async function GET(request: NextRequest): Promise<Response> {
-  const description = request.nextUrl.searchParams.get('description') ?? '';
-  const projectType = request.nextUrl.searchParams.get('projectType') ?? '';
-  const detailLevel = request.nextUrl.searchParams.get('detailLevel') ?? '';
-  const outputFormat = request.nextUrl.searchParams.get('outputFormat') ?? '';
+export async function POST(request: NextRequest): Promise<Response> {
+  const body = await request.text();
 
   const backendUrl = new URL('/estimate', BACKEND_URL);
-  backendUrl.searchParams.set('description', description);
-  backendUrl.searchParams.set('projectType', projectType);
-  backendUrl.searchParams.set('detailLevel', detailLevel);
-  backendUrl.searchParams.set('outputFormat', outputFormat);
 
   let upstream: Response;
   try {
-    upstream = await fetch(backendUrl.toString(), { cache: 'no-store' });
+    upstream = await fetch(backendUrl.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      cache: 'no-store',
+    });
   } catch {
-    return new Response('data: {"error":"backend unavailable"}\n\n', {
-      status: 502,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
+    return Response.json({ error: 'backend unavailable' }, { status: 502 });
   }
 
-  if (!upstream.ok || !upstream.body) {
-    return new Response('data: {"error":"backend error"}\n\n', {
-      status: upstream.status,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
-  }
-
-  return new Response(upstream.body, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'X-Accel-Buffering': 'no',
-    },
+  const responseBody = await upstream.text();
+  return new Response(responseBody, {
+    status: upstream.status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
   });
 }

@@ -1,4 +1,4 @@
-export type Status = "idle" | "streaming" | "done" | "error";
+export type Status = "idle" | "loading" | "done" | "error";
 
 export type CallMetadata = {
   provider: string;
@@ -7,6 +7,8 @@ export type CallMetadata = {
   outputTokens: number;
   fromCache: boolean;
   durationMs: number;
+  finishReason: string | null;
+  costEstimateUsd: number;
 };
 
 export type CacheFile = {
@@ -30,4 +32,27 @@ export type EstimationRequest = {
   projectType: ProjectType;
   detailLevel: DetailLevel;
   outputFormat: OutputFormat;
+};
+
+// Typed result shape — mirrors backend EstimationResult / Phase / EstimationResponse.
+export type Phase = {
+  name: string;
+  durationWeeks: number;
+  costEur: number;
+  confidencePct: number;
+  assumptions: string[];
+};
+
+export type EstimationResult = {
+  summary: string;
+  totalDurationWeeks: number;
+  totalCostEur: number;
+  confidencePct: number;
+  phases: Phase[];
+};
+
+export type EstimationResponse = {
+  result: EstimationResult;
+  metadata: CallMetadata;
+  promptVersion: string;
 };

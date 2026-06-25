@@ -1,10 +1,19 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
-import type { CallMetadata, ContextData, Status, ProjectType, DetailLevel, OutputFormat } from "@/types";
+import type {
+  ContextData,
+  Status,
+  ProjectType,
+  DetailLevel,
+  OutputFormat,
+  EstimationResponse,
+  EstimationResult,
+  CallMetadata,
+} from "@/types";
 
 const PROJECT_TYPES: { value: ProjectType; label: string }[] = [
   { value: "MobileApp", label: "Mobile App" },
@@ -26,37 +35,15 @@ const OUTPUT_FORMATS: { value: OutputFormat; label: string }[] = [
 ];
 
 const markdownComponents: Components = {
-  h2: ({ children }) => (
-    <h2 className="text-xl font-bold text-white mt-6 mb-3">{children}</h2>
-  ),
-  h3: ({ children }) => (
-    <h3 className="text-base font-semibold text-gray-200 mt-4 mb-2">{children}</h3>
-  ),
-  table: ({ children }) => (
-    <div className="overflow-x-auto my-4">
-      <table className="w-full text-sm border-collapse">{children}</table>
-    </div>
-  ),
-  th: ({ children }) => (
-    <th className="text-left border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => (
-    <td className="border border-gray-600 px-3 py-2 text-gray-300">{children}</td>
-  ),
-  p: ({ children }) => (
-    <p className="text-gray-300 my-2 leading-relaxed">{children}</p>
-  ),
-  strong: ({ children }) => (
-    <strong className="text-white font-semibold">{children}</strong>
-  ),
-  ul: ({ children }) => (
-    <ul className="list-disc list-inside space-y-1 my-2 text-gray-300">{children}</ul>
-  ),
+  h2: ({ children }) => <h2 className="text-xl font-bold text-white mt-6 mb-3">{children}</h2>,
+  h3: ({ children }) => <h3 className="text-base font-semibold text-gray-200 mt-4 mb-2">{children}</h3>,
+  p: ({ children }) => <p className="text-gray-300 my-2 leading-relaxed">{children}</p>,
+  strong: ({ children }) => <strong className="text-white font-semibold">{children}</strong>,
+  ul: ({ children }) => <ul className="list-disc list-inside space-y-1 my-2 text-gray-300">{children}</ul>,
   li: ({ children }) => <li className="text-gray-300">{children}</li>,
-  hr: () => <hr className="border-gray-700 my-4" />,
 };
+
+const euro = (n: number) => `€${n.toLocaleString()}`;
 
 interface EstimatorClientProps {
   initialContext: ContextData | null;
@@ -67,93 +54,66 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
   const [projectType, setProjectType] = useState<ProjectType>("MobileApp");
   const [detailLevel, setDetailLevel] = useState<DetailLevel>("Medium");
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("PhasesTable");
-  const [output, setOutput] = useState("");
+  const [response, setResponse] = useState<EstimationResponse | null>(null);
   const [status, setStatus] = useState<Status>("idle");
-  const [degradedMessage, setDegradedMessage] = useState<string | null>(null);
-  const [callMetadata, setCallMetadata] = useState<CallMetadata | null>(null);
-  const esRef = useRef<EventSource | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const MIN_DESC = 20;
   const MAX_DESC = 2000;
   const descLen = description.trim().length;
   const isFormValid = descLen >= MIN_DESC && descLen <= MAX_DESC;
 
-  const handleGenerate = useCallback(() => {
-    if (!isFormValid || status === "streaming") {
+  const handleGenerate = useCallback(async () => {
+    if (!isFormValid || status === "loading") {
       return;
     }
 
-    setOutput("");
-    setDegradedMessage(null);
-    setCallMetadata(null);
-    setStatus("streaming");
+    setResponse(null);
+    setErrorMessage(null);
+    setStatus("loading");
 
-    const params = new URLSearchParams({
-      description: description.trim(),
-      projectType,
-      detailLevel,
-      outputFormat,
-    });
+    try {
+      const res = await fetch("/api/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          description: description.trim(),
+          projectType,
+          detailLevel,
+          outputFormat,
+        }),
+      });
+      const data = await res.json().catch(() => null);
 
-    const url = `/api/estimate?${params.toString()}`;
-    const es = new EventSource(url);
-    esRef.current = es;
-
-    es.onmessage = (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as { text: string };
-        setOutput((prev) => prev + data.text);
-      } catch {
-        // ignore malformed chunks
+      if (!res.ok) {
+        const message =
+          (data && (data.error || data.detail || data.title)) ||
+          "The service is temporarily unavailable. Please try again later.";
+        setErrorMessage(message);
+        setStatus("error");
+        return;
       }
-    };
 
-    es.addEventListener("metadata", (event: MessageEvent) => {
-      try {
-        setCallMetadata(JSON.parse(event.data) as CallMetadata);
-      } catch {
-        // ignore malformed metadata
-      }
-    });
-
-    es.addEventListener("done", () => {
-      es.close();
+      setResponse(data as EstimationResponse);
       setStatus("done");
-    });
-
-    es.addEventListener("service-degraded", (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as { error: string };
-        setDegradedMessage(data.error);
-      } catch {
-        setDegradedMessage("The service is temporarily unavailable. Please try again later.");
-      }
-      es.close();
+    } catch {
+      setErrorMessage("Could not reach the estimation service.");
       setStatus("error");
-    });
-
-    es.onerror = () => {
-      es.close();
-      setStatus((prev) => (prev === "streaming" ? "error" : "done"));
-    };
+    }
   }, [description, projectType, detailLevel, outputFormat, isFormValid, status]);
 
-  const handleStop = useCallback(() => {
-    esRef.current?.close();
-    setStatus("done");
-  }, []);
-
   const handleReset = useCallback(() => {
-    esRef.current?.close();
     setDescription("");
     setProjectType("MobileApp");
     setDetailLevel("Medium");
     setOutputFormat("PhasesTable");
-    setOutput("");
-    setDegradedMessage(null);
-    setCallMetadata(null);
+    setResponse(null);
+    setErrorMessage(null);
     setStatus("idle");
   }, []);
+
+  const result = response?.result ?? null;
 
   return (
     <div className="flex gap-6 items-start">
@@ -161,7 +121,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
         <header>
           <h1 className="text-3xl font-bold text-white">AI Project Estimator</h1>
           <p className="text-gray-400 mt-1 text-sm">
-            Powered by Gemini · Cache-Augmented Generation
+            Powered by Gemini · Cache-Augmented Generation · Structured Output
           </p>
         </header>
 
@@ -175,12 +135,12 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={6}
-              disabled={status === "streaming"}
+              disabled={status === "loading"}
               placeholder="Describe the project you want to estimate..."
               className="w-full rounded-lg bg-gray-900 border border-gray-700 px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none"
             />
             <div className="flex justify-between text-xs text-gray-500">
-              <span>{descLen < MIN_DESC ? `Minimum ${MIN_DESC - descLen} more characters` : "\u00A0"}</span>
+              <span>{descLen < MIN_DESC ? `Minimum ${MIN_DESC - descLen} more characters` : " "}</span>
               <span className={descLen > MAX_DESC ? "text-red-400" : ""}>
                 {descLen}/{MAX_DESC}
               </span>
@@ -196,7 +156,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
                 id="projectType"
                 value={projectType}
                 onChange={(e) => setProjectType(e.target.value as ProjectType)}
-                disabled={status === "streaming"}
+                disabled={status === "loading"}
                 className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
               >
                 {PROJECT_TYPES.map((opt) => (
@@ -213,7 +173,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
                 id="detailLevel"
                 value={detailLevel}
                 onChange={(e) => setDetailLevel(e.target.value as DetailLevel)}
-                disabled={status === "streaming"}
+                disabled={status === "loading"}
                 className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
               >
                 {DETAIL_LEVELS.map((opt) => (
@@ -230,7 +190,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
                 id="outputFormat"
                 value={outputFormat}
                 onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
-                disabled={status === "streaming"}
+                disabled={status === "loading"}
                 className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
               >
                 {OUTPUT_FORMATS.map((opt) => (
@@ -243,20 +203,12 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
           <div className="flex gap-3 flex-wrap">
             <button
               onClick={handleGenerate}
-              disabled={!isFormValid || status === "streaming"}
+              disabled={!isFormValid || status === "loading"}
               className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors"
             >
-              {status === "streaming" ? "Generating..." : "Generate Estimation"}
+              {status === "loading" ? "Generating..." : "Generate Estimation"}
             </button>
-            {status === "streaming" && (
-              <button
-                onClick={handleStop}
-                className="px-5 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm font-semibold transition-colors"
-              >
-                Stop
-              </button>
-            )}
-            {output && status !== "streaming" && (
+            {(result || status === "error") && status !== "loading" && (
               <button
                 onClick={handleReset}
                 className="px-5 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm font-semibold transition-colors"
@@ -267,7 +219,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
           </div>
         </section>
 
-        {status === "streaming" && !output && (
+        {status === "loading" && (
           <section className="rounded-lg bg-gray-900 border border-gray-700 p-6">
             <div className="flex items-center gap-3 text-sm text-gray-400">
               <span className="inline-block w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
@@ -276,41 +228,36 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
           </section>
         )}
 
-        {output && (
+        {status === "error" && errorMessage && (
           <section className="rounded-lg bg-gray-900 border border-gray-700 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Estimation
-              </span>
-              {status === "streaming" && (
-                <span className="flex items-center gap-2 text-xs text-indigo-400">
-                  <span className="inline-block w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
-                  Streaming
-                </span>
-              )}
-              {status === "done" && (
-                <span className="text-xs text-green-400">Complete</span>
-              )}
-              {status === "error" && (
-                <span className="text-xs text-red-400">
-                  {degradedMessage ? "Service degraded" : "Connection error"}
-                </span>
-              )}
+            <p className="text-sm text-red-400 bg-red-950/40 border border-red-800 rounded-md px-4 py-3">
+              {errorMessage}
+            </p>
+          </section>
+        )}
+
+        {result && status === "done" && (
+          <section className="rounded-lg bg-gray-900 border border-gray-700 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Estimation</span>
+              <span className="text-xs text-green-400">Complete</span>
             </div>
-            {degradedMessage && (
-              <p className="text-sm text-red-400 bg-red-950/40 border border-red-800 rounded-md px-4 py-3 mb-4">
-                {degradedMessage}
-              </p>
+
+            <TotalsBar result={result} />
+
+            {outputFormat === "PhasesTable" ? (
+              <PhasesTable result={result} />
+            ) : (
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                {result.summary}
+              </ReactMarkdown>
             )}
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-              {output}
-            </ReactMarkdown>
           </section>
         )}
       </main>
 
       <aside className="w-72 shrink-0 space-y-3 sticky top-8">
-        <LastCallSection metadata={callMetadata} />
+        <LastCallSection response={response} />
         <SystemPromptSection content={initialContext?.systemPrompt ?? null} />
         <CagContextSection files={initialContext?.cacheFiles ?? []} />
       </aside>
@@ -318,29 +265,88 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
   );
 }
 
-function LastCallSection({ metadata }: { metadata: CallMetadata | null }) {
+function TotalsBar({ result }: { result: EstimationResult }) {
+  return (
+    <div className="grid grid-cols-3 gap-3 text-center">
+      <Stat label="Duration" value={`${result.totalDurationWeeks} wk`} />
+      <Stat label="Total cost" value={euro(result.totalCostEur)} />
+      <Stat label="Confidence" value={`${result.confidencePct}%`} />
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg bg-gray-950 border border-gray-700 px-3 py-2">
+      <div className="text-xs text-gray-500">{label}</div>
+      <div className="text-sm font-mono text-gray-100">{value}</div>
+    </div>
+  );
+}
+
+function PhasesTable({ result }: { result: EstimationResult }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead>
+          <tr>
+            <th className="text-left border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Phase</th>
+            <th className="text-right border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Weeks</th>
+            <th className="text-right border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Cost (EUR)</th>
+            <th className="text-right border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Confidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.phases.map((p, i) => (
+            <tr key={`${p.name}-${i}`}>
+              <td className="border border-gray-600 px-3 py-2 text-gray-300">
+                <div className="font-medium text-gray-200">{p.name}</div>
+                {p.assumptions.length > 0 && (
+                  <ul className="list-disc list-inside text-xs text-gray-500 mt-1">
+                    {p.assumptions.map((a, j) => (
+                      <li key={j}>{a}</li>
+                    ))}
+                  </ul>
+                )}
+              </td>
+              <td className="border border-gray-600 px-3 py-2 text-gray-300 text-right">{p.durationWeeks}</td>
+              <td className="border border-gray-600 px-3 py-2 text-gray-300 text-right">{euro(p.costEur)}</td>
+              <td className="border border-gray-600 px-3 py-2 text-gray-300 text-right">{p.confidencePct}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function LastCallSection({ response }: { response: EstimationResponse | null }) {
+  const meta: CallMetadata | null = response?.metadata ?? null;
   return (
     <details open className="rounded-lg bg-gray-900 border border-gray-700 overflow-hidden">
       <summary className="px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider cursor-pointer select-none hover:bg-gray-800 transition-colors">
         Last Call
       </summary>
       <div className="px-4 pb-4 pt-1">
-        {metadata === null ? (
+        {meta === null ? (
           <p className="text-xs text-gray-500 italic">No call made yet.</p>
-        ) : metadata.fromCache ? (
+        ) : meta.fromCache ? (
           <div className="space-y-2">
             <span className="inline-block text-xs font-medium bg-indigo-900/60 text-indigo-300 border border-indigo-700 rounded px-2 py-0.5">
               Served from cache
             </span>
-            <MetricRow label="Duration" value={`${(metadata.durationMs / 1000).toFixed(2)}s`} />
+            <MetricRow label="Duration" value={`${(meta.durationMs / 1000).toFixed(2)}s`} />
+            <MetricRow label="Prompt version" value={response!.promptVersion} />
           </div>
         ) : (
           <div className="space-y-2">
-            <MetricRow label="Provider" value={metadata.provider} />
-            <MetricRow label="Model" value={metadata.model} />
-            <MetricRow label="Input tokens" value={metadata.inputTokens > 0 ? metadata.inputTokens.toLocaleString() : "\u2014"} />
-            <MetricRow label="Output tokens" value={metadata.outputTokens > 0 ? metadata.outputTokens.toLocaleString() : "\u2014"} />
-            <MetricRow label="Duration" value={`${(metadata.durationMs / 1000).toFixed(2)}s`} />
+            <MetricRow label="Provider" value={meta.provider} />
+            <MetricRow label="Model" value={meta.model} />
+            <MetricRow label="Input tokens" value={meta.inputTokens > 0 ? meta.inputTokens.toLocaleString() : "—"} />
+            <MetricRow label="Output tokens" value={meta.outputTokens > 0 ? meta.outputTokens.toLocaleString() : "—"} />
+            <MetricRow label="Duration" value={`${(meta.durationMs / 1000).toFixed(2)}s`} />
+            <MetricRow label="Est. cost" value={meta.costEstimateUsd > 0 ? `$${meta.costEstimateUsd.toFixed(4)}` : "—"} />
+            <MetricRow label="Prompt version" value={response!.promptVersion} />
           </div>
         )}
       </div>

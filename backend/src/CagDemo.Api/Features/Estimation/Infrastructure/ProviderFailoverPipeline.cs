@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Threading.Channels;
 using CagDemo.Features.Estimation.Domain;
 using CagDemo.Infrastructure;
 using CagDemo.Infrastructure.Ai;
@@ -51,37 +49,19 @@ public class ProviderFailoverPipeline : IEstimationService
         _providers = [.. providers];
     }
 
-    public async IAsyncEnumerable<EstimationUpdate> ExecuteAsync(
+    public async Task<EstimationOutcome> ExecuteAsync(
         EstimationRequest request,
         string cacheContext,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        var channel = Channel.CreateUnbounded<EstimationUpdate>();
-
-        _ = Task.Run(
-            () => ProduceAsync(request, cacheContext, channel.Writer, cancellationToken),
-            cancellationToken);
-
-        await foreach (EstimationUpdate update in channel.Reader.ReadAllAsync(cancellationToken))
-        {
-            yield return update;
-        }
-    }
-
-    private async Task ProduceAsync(
-        EstimationRequest request,
-        string cacheContext,
-        ChannelWriter<EstimationUpdate> writer,
-        CancellationToken ct)
+        CancellationToken cancellationToken = default)
     {
         string? previousProvider = null;
 
         foreach ((IEstimationService service, string name) in _providers)
         {
-            if (ct.IsCancellationRequested) { writer.TryComplete(); return; }
+            cancellationToken.ThrowIfCancellationRequested();
 
-            bool succeeded = await TryProviderAsync(service, name, request, cacheContext, writer, ct);
-            if (succeeded) { return; }
+            EstimationOutcome? outcome = await TryProviderAsync(service, name, request, cacheContext, cancellationToken);
+            if (outcome is not null) { return outcome; }
 
             if (previousProvider is not null)
             {
@@ -90,23 +70,22 @@ public class ProviderFailoverPipeline : IEstimationService
             previousProvider = name;
         }
 
-        writer.TryComplete(new Domain.ServiceDegradedException(
-            "The estimation service is temporarily degraded. All providers are unavailable. Please try again later."));
+        throw new ServiceDegradedException(
+            "The estimation service is temporarily degraded. All providers are unavailable. Please try again later.");
     }
 
-    private async Task<bool> TryProviderAsync(
+    private async Task<EstimationOutcome?> TryProviderAsync(
         IEstimationService service,
         string name,
         EstimationRequest request,
         string cacheContext,
-        ChannelWriter<EstimationUpdate> writer,
         CancellationToken ct)
     {
         bool skipBackoff = false;
 
         for (int attempt = 0; attempt <= _maxRetriesPerProvider; attempt++)
         {
-            if (ct.IsCancellationRequested) { writer.TryComplete(); return true; }
+            ct.ThrowIfCancellationRequested();
 
             if (attempt > 0 && !skipBackoff)
             {
@@ -133,18 +112,13 @@ public class ProviderFailoverPipeline : IEstimationService
 
             try
             {
-                await foreach (EstimationUpdate update in service.ExecuteAsync(request, cacheContext, ct))
-                {
-                    await writer.WriteAsync(update, ct);
-                }
+                EstimationOutcome outcome = await service.ExecuteAsync(request, cacheContext, ct);
                 activity?.SetStatus(ActivityStatusCode.Ok);
-                writer.TryComplete();
-                return true;
+                return outcome;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                writer.TryComplete();
-                return true;
+                throw;
             }
             catch (Exception ex)
             {
@@ -157,7 +131,7 @@ public class ProviderFailoverPipeline : IEstimationService
                     _logger.LogWarning(ex, "Provider '{Provider}' auth error — skipping immediately", name);
                     Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
                     Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "auth" } });
-                    return false;
+                    return null;
                 }
 
                 if (strategy == ErrorStrategy.RetryDelay && attempt < _maxRetriesPerProvider)
@@ -176,13 +150,13 @@ public class ProviderFailoverPipeline : IEstimationService
                 Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
                 Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "server_error" } });
                 _logger.LogWarning(ex, "Provider '{Provider}' failed (attempt {Attempt}) — falling back to next", name, attempt + 1);
-                return false;
+                return null;
             }
         }
 
         Telemetry.ProviderFailovers.Add(1, new TagList { { "provider", name } });
         Telemetry.LlmErrors.Add(1, new TagList { { "provider", name }, { "error_type", "server_error" } });
         _logger.LogWarning("Provider '{Provider}' exhausted {Max} retries — falling back to next", name, _maxRetriesPerProvider);
-        return false;
+        return null;
     }
 }
