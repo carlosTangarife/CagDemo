@@ -1,0 +1,10 @@
+{
+  "name": "cagdemo-tooling",
+  "version": "1.0.0",
+  "description": "Repo-level dev tooling for CagDemo (OpenSpec, etc.). Not a runtime package.",
+  "private": true,
+  "license": "ISC",
+  "devDependencies": {
+    "@fission-ai/openspec": "^1.4.1"
+  }
+}
