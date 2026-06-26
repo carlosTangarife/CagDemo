@@ -1,4 +1,6 @@
 import type { ApiErrorCode } from "@/types";
+import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
 
 interface RejectionCardProps {
   code: ApiErrorCode | string | null;
@@ -50,17 +52,20 @@ export function RejectionCard({ code, message }: RejectionCardProps) {
   const copy = (code && COPY[code]) || FALLBACK;
 
   return (
-    <section className="rounded-lg bg-gray-900 border border-red-800 p-6 space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="text-lg" aria-hidden>{copy.icon}</span>
-        <h2 className="text-base font-semibold text-red-300">{copy.title}</h2>
+    <Card className="border-red-900/60">
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <span className="text-lg" aria-hidden>{copy.icon}</span>
+          <h2 className="text-base font-semibold text-red-300">{copy.title}</h2>
+          {code && <Badge tone="error">{code}</Badge>}
+        </div>
+        <p className="text-sm text-fg-muted">{copy.hint}</p>
+        {message && (
+          <p className="rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 font-mono text-xs text-fg-subtle">
+            {message}
+          </p>
+        )}
       </div>
-      <p className="text-sm text-gray-300">{copy.hint}</p>
-      {message && (
-        <p className="text-xs text-gray-500 bg-red-950/40 border border-red-900 rounded-md px-3 py-2 font-mono">
-          {message}
-        </p>
-      )}
-    </section>
+    </Card>
   );
 }

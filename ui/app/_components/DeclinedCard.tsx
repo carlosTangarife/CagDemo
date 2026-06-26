@@ -1,4 +1,6 @@
 import type { EstimationStatus } from "@/types";
+import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
 
 interface DeclinedCardProps {
   status: Exclude<EstimationStatus, "Estimated">;
@@ -17,12 +19,15 @@ export function DeclinedCard({ status, message }: DeclinedCardProps) {
   const copy = COPY[status];
 
   return (
-    <section className="rounded-lg bg-gray-900 border border-amber-700 p-6 space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="text-lg" aria-hidden>{copy.icon}</span>
-        <h2 className="text-base font-semibold text-amber-300">{copy.title}</h2>
+    <Card className="border-amber-800/50">
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <span className="text-lg" aria-hidden>{copy.icon}</span>
+          <h2 className="text-base font-semibold text-amber-300">{copy.title}</h2>
+          <Badge tone="declined">{status}</Badge>
+        </div>
+        <p className="text-sm leading-relaxed text-fg-muted">{message}</p>
       </div>
-      <p className="text-sm text-gray-300 leading-relaxed">{message}</p>
-    </section>
+    </Card>
   );
 }

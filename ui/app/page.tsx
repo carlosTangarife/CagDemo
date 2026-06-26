@@ -17,8 +17,14 @@ export default async function HomePage() {
   const context = await fetchContext();
 
   return (
-    <main className="min-h-screen bg-gray-950 text-gray-100 p-8">
-      <div className="max-w-7xl mx-auto">
+    <main className="min-h-screen bg-surface-0 text-fg">
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <header className="mb-8">
+          <h1 className="text-3xl font-bold tracking-tight text-fg">AI Project Estimator</h1>
+          <p className="mt-1.5 text-sm text-fg-muted">
+            Powered by Gemini · Cache-Augmented Generation · Structured Output
+          </p>
+        </header>
         <EstimatorClient initialContext={context} />
       </div>
     </main>

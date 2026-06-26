@@ -16,6 +16,13 @@ import type {
   ApiErrorCode,
   CallMetadata,
 } from "@/types";
+import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Field } from "@/components/ui/Field";
+import { Textarea } from "@/components/ui/Textarea";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { PhasesTable } from "@/components/ui/PhasesTable";
 import { RejectionCard } from "./RejectionCard";
 import { DeclinedCard } from "./DeclinedCard";
 
@@ -39,15 +46,15 @@ const OUTPUT_FORMATS: { value: OutputFormat; label: string }[] = [
 ];
 
 const markdownComponents: Components = {
-  h2: ({ children }) => <h2 className="text-xl font-bold text-white mt-6 mb-3">{children}</h2>,
-  h3: ({ children }) => <h3 className="text-base font-semibold text-gray-200 mt-4 mb-2">{children}</h3>,
-  p: ({ children }) => <p className="text-gray-300 my-2 leading-relaxed">{children}</p>,
-  strong: ({ children }) => <strong className="text-white font-semibold">{children}</strong>,
-  ul: ({ children }) => <ul className="list-disc list-inside space-y-1 my-2 text-gray-300">{children}</ul>,
-  li: ({ children }) => <li className="text-gray-300">{children}</li>,
+  h2: ({ children }) => <h2 className="mt-6 mb-3 text-xl font-bold text-fg">{children}</h2>,
+  h3: ({ children }) => <h3 className="mt-4 mb-2 text-base font-semibold text-fg">{children}</h3>,
+  p: ({ children }) => <p className="my-2 leading-relaxed text-fg-muted">{children}</p>,
+  strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
+  ul: ({ children }) => <ul className="my-2 list-inside list-disc space-y-1 text-fg-muted">{children}</ul>,
+  li: ({ children }) => <li className="text-fg-muted">{children}</li>,
 };
 
-const euro = (n: number) => `€${n.toLocaleString()}`;
+const euro = (n: number): string => `€${n.toLocaleString()}`;
 
 interface EstimatorClientProps {
   initialContext: ContextData | null;
@@ -124,116 +131,84 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
   const result = response?.result ?? null;
 
   return (
-    <div className="flex gap-6 items-start">
-      <main className="flex-1 min-w-0 space-y-6">
-        <header>
-          <h1 className="text-3xl font-bold text-white">AI Project Estimator</h1>
-          <p className="text-gray-400 mt-1 text-sm">
-            Powered by Gemini · Cache-Augmented Generation · Structured Output
-          </p>
-        </header>
-
-        <section className="space-y-4">
-          <div className="space-y-3">
-            <label htmlFor="description" className="block text-sm font-medium text-gray-300">
-              Description
-            </label>
-            <textarea
-              id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={6}
-              disabled={status === "loading"}
-              placeholder="Describe the project you want to estimate..."
-              className="w-full rounded-lg bg-gray-900 border border-gray-700 px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none"
-            />
-            <div className="flex justify-between text-xs text-gray-500">
-              <span>{descLen < MIN_DESC ? `Minimum ${MIN_DESC - descLen} more characters` : " "}</span>
-              <span className={descLen > MAX_DESC ? "text-red-400" : ""}>
-                {descLen}/{MAX_DESC}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-1.5">
-              <label htmlFor="projectType" className="block text-sm font-medium text-gray-300">
-                Project Type
-              </label>
-              <select
-                id="projectType"
-                value={projectType}
-                onChange={(e) => setProjectType(e.target.value as ProjectType)}
-                disabled={status === "loading"}
-                className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
-              >
-                {PROJECT_TYPES.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="detailLevel" className="block text-sm font-medium text-gray-300">
-                Detail Level
-              </label>
-              <select
-                id="detailLevel"
-                value={detailLevel}
-                onChange={(e) => setDetailLevel(e.target.value as DetailLevel)}
-                disabled={status === "loading"}
-                className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
-              >
-                {DETAIL_LEVELS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="outputFormat" className="block text-sm font-medium text-gray-300">
-                Output Format
-              </label>
-              <select
-                id="outputFormat"
-                value={outputFormat}
-                onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
-                disabled={status === "loading"}
-                className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
-              >
-                {OUTPUT_FORMATS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex gap-3 flex-wrap">
-            <button
-              onClick={handleGenerate}
-              disabled={!isFormValid || status === "loading"}
-              className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors"
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="min-w-0 space-y-6">
+        <Card>
+          <div className="space-y-4">
+            <Field
+              label="Description"
+              htmlFor="description"
+              helper={
+                <>
+                  <span>{descLen < MIN_DESC ? `Minimum ${MIN_DESC - descLen} more characters` : " "}</span>
+                  <span className={descLen > MAX_DESC ? "text-red-400" : ""}>
+                    {descLen}/{MAX_DESC}
+                  </span>
+                </>
+              }
             >
-              {status === "loading" ? "Generating..." : "Generate Estimation"}
-            </button>
-            {(result || status === "error") && status !== "loading" && (
-              <button
-                onClick={handleReset}
-                className="px-5 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm font-semibold transition-colors"
-              >
-                Reset
-              </button>
-            )}
+              <Textarea
+                id="description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={6}
+                disabled={status === "loading"}
+                placeholder="Describe the project you want to estimate..."
+              />
+            </Field>
+
+            <div className="space-y-4">
+              <Field label="Project Type">
+                <SegmentedControl
+                  options={PROJECT_TYPES}
+                  value={projectType}
+                  onChange={setProjectType}
+                  disabled={status === "loading"}
+                  aria-label="Project Type"
+                />
+              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Detail Level">
+                  <SegmentedControl
+                    options={DETAIL_LEVELS}
+                    value={detailLevel}
+                    onChange={setDetailLevel}
+                    disabled={status === "loading"}
+                    aria-label="Detail Level"
+                  />
+                </Field>
+                <Field label="Output Format">
+                  <SegmentedControl
+                    options={OUTPUT_FORMATS}
+                    value={outputFormat}
+                    onChange={setOutputFormat}
+                    disabled={status === "loading"}
+                    aria-label="Output Format"
+                  />
+                </Field>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={handleGenerate} disabled={!isFormValid} isPending={status === "loading"}>
+                {status === "loading" ? "Generating..." : "Generate Estimation"}
+              </Button>
+              {(result || status === "error") && status !== "loading" && (
+                <Button variant="secondary" onClick={handleReset}>
+                  Reset
+                </Button>
+              )}
+            </div>
           </div>
-        </section>
+        </Card>
 
         {status === "loading" && (
-          <section className="rounded-lg bg-gray-900 border border-gray-700 p-6">
-            <div className="flex items-center gap-3 text-sm text-gray-400">
-              <span className="inline-block w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+          <Card>
+            <div className="flex items-center gap-3 text-sm text-fg-muted">
+              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-brand" />
               Analyzing requirements and generating estimation...
             </div>
-          </section>
+          </Card>
         )}
 
         {/* Channel 1 — errors (4xx/5xx): pick the message by stable `code`. */}
@@ -251,26 +226,32 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
 
         {/* Channel 2 — a real estimate. */}
         {result && status === "done" && result.status === "Estimated" && (
-          <section className="rounded-lg bg-gray-900 border border-gray-700 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Estimation</span>
-              <span className="text-xs text-green-400">Complete</span>
+          <Card
+            header={
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                  Estimation
+                </span>
+                <Badge tone="success">Complete</Badge>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              <TotalsBar result={result} />
+
+              {outputFormat === "PhasesTable" ? (
+                <PhasesTable phases={result.phases} />
+              ) : (
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                  {result.summary}
+                </ReactMarkdown>
+              )}
             </div>
-
-            <TotalsBar result={result} />
-
-            {outputFormat === "PhasesTable" ? (
-              <PhasesTable result={result} />
-            ) : (
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                {result.summary}
-              </ReactMarkdown>
-            )}
-          </section>
+          </Card>
         )}
-      </main>
+      </div>
 
-      <aside className="w-72 shrink-0 space-y-3 sticky top-8">
+      <aside className="space-y-3 lg:sticky lg:top-8">
         <LastCallSection response={response} />
         <SystemPromptSection content={initialContext?.systemPrompt ?? null} />
         <CagContextSection files={initialContext?.cacheFiles ?? []} />
@@ -291,45 +272,9 @@ function TotalsBar({ result }: { result: EstimationResult }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg bg-gray-950 border border-gray-700 px-3 py-2">
-      <div className="text-xs text-gray-500">{label}</div>
-      <div className="text-sm font-mono text-gray-100">{value}</div>
-    </div>
-  );
-}
-
-function PhasesTable({ result }: { result: EstimationResult }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr>
-            <th className="text-left border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Phase</th>
-            <th className="text-right border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Weeks</th>
-            <th className="text-right border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Cost (EUR)</th>
-            <th className="text-right border border-gray-600 px-3 py-2 bg-gray-800 text-gray-300 font-medium">Confidence</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.phases.map((p, i) => (
-            <tr key={`${p.name}-${i}`}>
-              <td className="border border-gray-600 px-3 py-2 text-gray-300">
-                <div className="font-medium text-gray-200">{p.name}</div>
-                {p.assumptions.length > 0 && (
-                  <ul className="list-disc list-inside text-xs text-gray-500 mt-1">
-                    {p.assumptions.map((a, j) => (
-                      <li key={j}>{a}</li>
-                    ))}
-                  </ul>
-                )}
-              </td>
-              <td className="border border-gray-600 px-3 py-2 text-gray-300 text-right">{p.durationWeeks}</td>
-              <td className="border border-gray-600 px-3 py-2 text-gray-300 text-right">{euro(p.costEur)}</td>
-              <td className="border border-gray-600 px-3 py-2 text-gray-300 text-right">{p.confidencePct}%</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="rounded-lg border border-border bg-surface-0 px-3 py-2.5">
+      <div className="text-xs text-fg-subtle">{label}</div>
+      <div className="mt-0.5 font-mono text-sm tabular-nums text-fg">{value}</div>
     </div>
   );
 }
@@ -337,18 +282,16 @@ function PhasesTable({ result }: { result: EstimationResult }) {
 function LastCallSection({ response }: { response: EstimationResponse | null }) {
   const meta: CallMetadata | null = response?.metadata ?? null;
   return (
-    <details open className="rounded-lg bg-gray-900 border border-gray-700 overflow-hidden">
-      <summary className="px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider cursor-pointer select-none hover:bg-gray-800 transition-colors">
+    <details open className="overflow-hidden rounded-card border border-border bg-surface-1">
+      <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold uppercase tracking-wider text-fg-muted transition-colors hover:bg-surface-2">
         Last Call
       </summary>
       <div className="px-4 pb-4 pt-1">
         {meta === null ? (
-          <p className="text-xs text-gray-500 italic">No call made yet.</p>
+          <p className="text-xs italic text-fg-subtle">No call made yet.</p>
         ) : meta.fromCache ? (
           <div className="space-y-2">
-            <span className="inline-block text-xs font-medium bg-indigo-900/60 text-indigo-300 border border-indigo-700 rounded px-2 py-0.5">
-              Served from cache
-            </span>
+            <Badge tone="brand">Served from cache</Badge>
             <MetricRow label="Duration" value={`${(meta.durationMs / 1000).toFixed(2)}s`} />
             <MetricRow label="Prompt version" value={response!.promptVersion} />
           </div>
@@ -370,24 +313,24 @@ function LastCallSection({ response }: { response: EstimationResponse | null }) 
 
 function MetricRow({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="flex justify-between items-baseline gap-2">
-      <span className="text-xs text-gray-500">{label}</span>
-      <span className="text-xs font-mono text-gray-300 text-right">{value}</span>
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-xs text-fg-subtle">{label}</span>
+      <span className="text-right font-mono text-xs tabular-nums text-fg-muted">{value}</span>
     </div>
   );
 }
 
 function SystemPromptSection({ content }: { content: string | null }) {
   return (
-    <details className="rounded-lg bg-gray-900 border border-gray-700 overflow-hidden">
-      <summary className="px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider cursor-pointer select-none hover:bg-gray-800 transition-colors">
+    <details className="overflow-hidden rounded-card border border-border bg-surface-1">
+      <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold uppercase tracking-wider text-fg-muted transition-colors hover:bg-surface-2">
         System Prompt
       </summary>
       <div className="px-4 pb-4 pt-1">
         {content === null ? (
-          <p className="text-xs text-gray-500 italic">Backend unavailable.</p>
+          <p className="text-xs italic text-fg-subtle">Backend unavailable.</p>
         ) : (
-          <pre className="text-xs text-gray-400 whitespace-pre-wrap break-words max-h-64 overflow-y-auto font-mono leading-relaxed">
+          <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg-muted">
             {content}
           </pre>
         )}
@@ -398,20 +341,20 @@ function SystemPromptSection({ content }: { content: string | null }) {
 
 function CagContextSection({ files }: { files: ContextData["cacheFiles"] }) {
   return (
-    <details className="rounded-lg bg-gray-900 border border-gray-700 overflow-hidden">
-      <summary className="px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider cursor-pointer select-none hover:bg-gray-800 transition-colors">
+    <details className="overflow-hidden rounded-card border border-border bg-surface-1">
+      <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold uppercase tracking-wider text-fg-muted transition-colors hover:bg-surface-2">
         CAG Context ({files.length} {files.length === 1 ? "file" : "files"})
       </summary>
-      <div className="px-4 pb-4 pt-1 space-y-3">
+      <div className="space-y-3 px-4 pb-4 pt-1">
         {files.length === 0 ? (
-          <p className="text-xs text-gray-500 italic">No cache files found.</p>
+          <p className="text-xs italic text-fg-subtle">No cache files found.</p>
         ) : (
           files.map((file) => (
-            <details key={file.name} className="border border-gray-700 rounded overflow-hidden">
-              <summary className="px-3 py-2 text-xs font-medium text-gray-400 cursor-pointer hover:bg-gray-800 transition-colors">
+            <details key={file.name} className="overflow-hidden rounded-lg border border-border">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2">
                 {file.name}
               </summary>
-              <pre className="px-3 py-2 text-xs text-gray-500 whitespace-pre-wrap break-words max-h-48 overflow-y-auto font-mono leading-relaxed bg-gray-950">
+              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words bg-surface-0 px-3 py-2 font-mono text-xs leading-relaxed text-fg-subtle">
                 {file.content}
               </pre>
             </details>
