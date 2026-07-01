@@ -9,7 +9,7 @@ interface PhasesTableProps {
 
 export function PhasesTable({ phases }: PhasesTableProps) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" data-testid="phases-table">
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-border">

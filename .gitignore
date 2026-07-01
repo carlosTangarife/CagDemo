@@ -495,3 +495,6 @@ ui/.env*.local
 tmp/*
 
 openspec/*
+# Track capability specs (project source of truth); keep local planning artifacts
+# (project.md, changes/) ignored. config.yaml is already tracked.
+!openspec/specs/

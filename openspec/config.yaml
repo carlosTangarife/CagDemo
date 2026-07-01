@@ -1,32 +1,46 @@
 schema: spec-driven
 
 # Project context (optional)
-# This is shown to AI when creating artifacts.
+# This is shown to AI when creating artifacts. Self-contained (openspec/project.md
+# is a local-only expanded copy). When this and the source disagree, the source wins.
 context: |
   CagDemo — AI-powered software project estimation API (proof-of-concept).
-  A project manager pastes raw meeting notes / client requirements and the
-  system returns a structured cost and time estimate in Markdown (per-task
-  hours, EUR cost, team composition, timeline).
+  A project manager pastes raw notes / requirements; the system returns a
+  structured, typed cost/time estimate (per-phase weeks, EUR cost, team,
+  timeline, confidence).
 
   Core technique: Cache-Augmented Generation (CAG). Curated past-estimation
-  examples (Cache/*.md) are injected into the LLM context on every request to
-  anchor output format and rate card — no fine-tuning, no vector search.
+  examples (backend/src/CagDemo.Api/Cache/*.md) are injected into the LLM
+  context on every request to anchor output format and rate card — no
+  fine-tuning, no vector search.
 
   Tech stack:
   - Backend: .NET 8 Minimal API (backend/src/CagDemo.Api). Tests: xUnit + NSubstitute.
-  - Frontend: Next.js 16 (ui/).
-  - LLM access: Microsoft.Extensions.AI (single IChatClient) with provider
-    failover Gemini -> OpenAI -> Anthropic (config-only, zero code changes).
+  - Frontend: Next.js 16 / React 19 / Tailwind v4 (ui/).
+  - E2E: Playwright (e2e/), run via `./run.sh test`.
+  - LLM access: Microsoft.Extensions.AI (single IChatClient). Config-only provider
+    failover chain: llama3 -> phi3 -> gemini (two local LM Studio models first,
+    then Gemini). OpenAI is also wired; Anthropic is disabled. Order lives in
+    appsettings.json -> Llm.Resilience.
   - Cache: Redis (exact-request response cache). Observability: OpenTelemetry
-    -> Aspire Dashboard. Streaming to browser via SSE (GET + EventSource).
+    -> Aspire Dashboard.
+
+  Response contract (the load-bearing surface):
+  - Single typed JSON response — NO streaming, NO SSE.
+  - Two channels: 4xx/5xx carry { error, code } (branch on the stable `code`,
+    never the message; codes: validation, moderation_flagged, prompt_injection,
+    pii_detected, incoherent[502], degraded[503]). A 200 carries result.status
+    ∈ Estimated | OutOfScope | InsufficientInfo — the last two are graceful
+    declines (empty phases, zero totals), NOT errors.
+  - Input moderation runs before the cache; output validation runs inside
+    AiEstimationService with a content-retry loop (only valid results are cached).
 
   Architecture:
   - Vertical Slice Architecture + Clean Architecture per slice.
     Features/{Name}/{Domain, Application, Infrastructure, Presentation};
-    dependencies flow inward (Presentation -> Application -> Domain).
-  - Cross-cutting concerns live in Infrastructure/**.
+    dependencies flow inward. Cross-cutting concerns live in Infrastructure/**.
   - IEstimationService decorator chain: Cache -> Resilience (failover) -> AI.
-  - Endpoints implement IEndpoint and are auto-registered via reflection scanner.
+  - Endpoints implement IEndpoint and are auto-registered via a reflection scanner.
   - Each slice owns its DI in Features/{Name}/DependencyInjection.cs.
 
   Hard conventions (non-negotiable):
@@ -35,10 +49,8 @@ context: |
   - Never set Version on a <PackageReference>; Directory.Packages.props is the
     single source of truth for NuGet versions.
   - API keys never committed (appsettings.Development.json git-ignored or env vars).
-  - Namespaces match folder paths.
-  - Keep the Postman collection in sync when endpoints change.
-  - TDD: write the failing test first, then implement.
-  - Conventional Commits for all commit messages.
+  - Namespaces match folder paths. Keep the Postman collection in sync when
+    endpoints change. TDD: failing test first. Conventional Commits.
 
   Full guidance: CLAUDE.md, .claude/docs/backend-standards.md,
   .claude/docs/frontend-standards.md.
@@ -54,3 +66,6 @@ rules:
   tasks:
     - Order tasks test-first (RED) before implementation (GREEN).
     - Keep each task to a single, independently verifiable change.
+    - E2E GATE — if the change touches `ui/`, the `/estimate` response contract,
+      or an input/output guardrail, the LAST task MUST be
+      "Run `./run.sh test` (E2E gate) — must pass". Archive checks its completion.

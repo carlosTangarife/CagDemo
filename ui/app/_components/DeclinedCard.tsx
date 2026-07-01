@@ -20,7 +20,7 @@ export function DeclinedCard({ status, message }: DeclinedCardProps) {
 
   return (
     <Card className="border-amber-800/50">
-      <div className="space-y-3">
+      <div className="space-y-3" data-testid="declined-card">
         <div className="flex items-center gap-2">
           <span className="text-lg" aria-hidden>{copy.icon}</span>
           <h2 className="text-base font-semibold text-amber-300">{copy.title}</h2>

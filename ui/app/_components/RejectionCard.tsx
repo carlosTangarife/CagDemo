@@ -53,7 +53,7 @@ export function RejectionCard({ code, message }: RejectionCardProps) {
 
   return (
     <Card className="border-red-900/60">
-      <div className="space-y-3">
+      <div className="space-y-3" data-testid="rejection-card">
         <div className="flex items-center gap-2">
           <span className="text-lg" aria-hidden>{copy.icon}</span>
           <h2 className="text-base font-semibold text-red-300">{copy.title}</h2>

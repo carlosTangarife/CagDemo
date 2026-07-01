@@ -262,7 +262,7 @@ export function EstimatorClient({ initialContext }: EstimatorClientProps) {
 
 function TotalsBar({ result }: { result: EstimationResult }) {
   return (
-    <div className="grid grid-cols-3 gap-3 text-center">
+    <div className="grid grid-cols-3 gap-3 text-center" data-testid="totals">
       <Stat label="Duration" value={`${result.totalDurationWeeks} wk`} />
       <Stat label="Total cost" value={euro(result.totalCostEur)} />
       <Stat label="Confidence" value={`${result.confidencePct}%`} />
@@ -290,7 +290,7 @@ function LastCallSection({ response }: { response: EstimationResponse | null }) 
         {meta === null ? (
           <p className="text-xs italic text-fg-subtle">No call made yet.</p>
         ) : meta.fromCache ? (
-          <div className="space-y-2">
+          <div className="space-y-2" data-testid="cache-badge">
             <Badge tone="brand">Served from cache</Badge>
             <MetricRow label="Duration" value={`${(meta.durationMs / 1000).toFixed(2)}s`} />
             <MetricRow label="Prompt version" value={response!.promptVersion} />

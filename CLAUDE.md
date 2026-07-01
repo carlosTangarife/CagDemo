@@ -46,7 +46,9 @@ cd backend && dotnet run --project src/CagDemo.Api/CagDemo.csproj
                                         # Observability UI at http://localhost:18888
 
 # Tests
-cd backend && dotnet test tests/CagDemo.Tests/CagDemo.Tests.csproj
+cd backend && dotnet test tests/CagDemo.Tests/CagDemo.Tests.csproj    # backend unit tests (xUnit)
+./run.sh test                           # E2E (Playwright): starts stack, runs matrix + @smoke
+./run.sh test --mocked-only             # E2E matrix only (no LLM/provider needed)
 
 # Frontend
 cd ui && npm run dev                    # dev server at http://localhost:3000

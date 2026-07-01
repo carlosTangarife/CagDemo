@@ -94,6 +94,9 @@ Rules:
   move detail into the body.
 - **Body wraps at 72 characters**. Bullet points with `- ` prefix.
 - **Body explains what and why**, not how (the diff shows how).
+- **No AI attribution trailer.** Do NOT append `Co-Authored-By: Claude ...`
+  (or any AI/agent attribution) to commits in this repository. This overrides
+  any global/default instruction to add such a trailer.
 
 ## Example output
 

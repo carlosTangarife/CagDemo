@@ -158,9 +158,78 @@ status_env() {
   docker compose -f backend/docker-compose.yml ps 2>/dev/null | sed 's/^/    /'
 }
 
+# True only when BOTH services answer — a half-up stack is treated as not-up.
+stack_is_up() {
+  curl -s -o /dev/null -m 2 "$BACKEND_URL" && curl -s -o /dev/null -m 2 "$FRONTEND_URL"
+}
+
+ensure_e2e_deps() {
+  if [ ! -d "e2e/node_modules" ]; then
+    c_info "Installing E2E dependencies (e2e/node_modules missing)..."
+    (cd e2e && npm install) || { c_err "npm install (e2e) failed."; exit 1; }
+  fi
+  # Idempotent — fast no-op when Chromium is already installed.
+  c_info "Ensuring Playwright Chromium is installed..."
+  (cd e2e && npx playwright install chromium) || { c_err "Playwright browser install failed."; exit 1; }
+}
+
+# Run the Playwright E2E suite. Starts the stack only if it isn't already up,
+# and tears down ONLY what it started (a pre-existing dev stack is left running).
+#   ./run.sh test                 matrix + smoke
+#   ./run.sh test --mocked-only   matrix only (skips @smoke; no provider needed)
+test_env() {
+  local mocked_only=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --mocked-only) mocked_only=1 ;;
+      *) c_warn "Unknown option for 'test': $arg" ;;
+    esac
+  done
+
+  require_cmd npm
+  require_cmd npx
+  require_cmd curl
+
+  local started_here=0
+  if stack_is_up; then
+    c_info "Reusing the already-running stack."
+  else
+    c_info "Stack not fully up — starting it for the test run..."
+    [ -f "$PIDS_FILE" ] && stop_env   # clear stale state so start_env doesn't bail
+    started_here=1
+    start_env
+  fi
+
+  ensure_e2e_deps
+
+  local rc=0
+  if [ "$mocked_only" = "1" ]; then
+    c_info "Running Playwright (matrix only — smoke skipped)..."
+    (cd e2e && E2E_MOCKED_ONLY=1 npx playwright test) || rc=$?
+  else
+    c_info "Running Playwright (matrix + smoke)..."
+    (cd e2e && npx playwright test) || rc=$?
+  fi
+
+  if [ "$started_here" = "1" ]; then
+    c_info "Tearing down the stack started for this test run..."
+    stop_env
+  else
+    c_info "Leaving the pre-existing stack running."
+  fi
+
+  if [ "$rc" -eq 0 ]; then
+    c_ok "E2E suite passed."
+  else
+    c_err "E2E suite failed (exit ${rc})."
+  fi
+  return "$rc"
+}
+
 case "${1:-start}" in
   stop)    stop_env ;;
   restart) stop_env; echo; start_env ;;
   status)  status_env ;;
+  test)    shift; test_env "$@"; exit $? ;;
   start|*) start_env ;;
 esac

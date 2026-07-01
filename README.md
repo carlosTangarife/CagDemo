@@ -94,7 +94,29 @@ cd backend && dotnet run --launch-profile http
 cd ui && npm install && npm run dev
 ```
 
+Or start everything at once with `./run.sh` (Docker + backend + frontend in the background;
+`./run.sh stop` to tear down).
+
 See `backend/src/CagDemo.Api/README.md` for the full backend contract and observability details.
+
+## Testing
+
+```bash
+# Backend unit tests (xUnit)
+cd backend && dotnet test tests/CagDemo.Tests/CagDemo.Tests.csproj
+
+# End-to-end UI tests (Playwright) — brings up the stack, opens a browser, runs the suite
+./run.sh test                 # matrix (deterministic) + @smoke (real stack/LLM)
+./run.sh test --mocked-only   # matrix only — skips @smoke, needs no provider/API keys
+```
+
+The matrix tier mocks `/api/estimate` in the browser and deterministically covers every
+two-channel state (all error codes, both declines, all output formats, the cache badge,
+and form-validation edge cases); the `@smoke` tier runs one real happy path end-to-end.
+Details → [`e2e/README.md`](e2e/README.md).
+
+> **E2E gate:** changes touching `ui/`, the `/estimate` contract, or a guardrail must run
+> `./run.sh test` before being archived in the OpenSpec flow (see `openspec/project.md`).
 
 ## License
 

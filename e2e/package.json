@@ -1,0 +1,17 @@
+{
+  "name": "cagdemo-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Playwright end-to-end harness for the CagDemo estimator UI (two-channel contract).",
+  "scripts": {
+    "test": "playwright test",
+    "test:mocked": "playwright test --grep-invert @smoke",
+    "smoke": "playwright test --grep @smoke",
+    "report": "playwright show-report",
+    "install:browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^20"
+  }
+}
