@@ -112,14 +112,16 @@ Closes #42
 
 ## Verification
 
-After generating the message, show the user:
+After generating the message, show the user the staged summary and the message,
+then commit directly — do NOT ask for confirmation:
 
 ```bash
 git diff --cached --stat
 ```
 
-And present the proposed commit message. Ask for confirmation before
-committing. Do NOT commit automatically — the user must explicitly approve.
+Present the proposed commit message, then create the commit in the same turn.
+Guardrails still apply: never stage or commit secrets or gitignored files, and
+never bypass hooks (`--no-verify`). If a hook fails, stop and report.
 
 ## References
 
