@@ -1,0 +1,80 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="estimation-pipeline" name="Estimation Pipeline">
+    <mxGraphModel dx="1400" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1900" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="REQ" value="POST /estimate" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="40" y="260" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="VAL" value="Request valid?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8d7da;strokeColor=#b02a37;" vertex="1" parent="1">
+          <mxGeometry x="200" y="250" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="E400V" value="400 validation" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8d7da;strokeColor=#b02a37;" vertex="1" parent="1">
+          <mxGeometry x="210" y="420" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="MOD" value="Input moderation" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8d7da;strokeColor=#b02a37;" vertex="1" parent="1">
+          <mxGeometry x="370" y="245" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="E400M" value="400 injection / PII / flagged" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8d7da;strokeColor=#b02a37;" vertex="1" parent="1">
+          <mxGeometry x="375" y="420" width="140" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="L1" value="L1 exact-match&#10;(Redis hash)" style="rhombus;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1d4ed8;" vertex="1" parent="1">
+          <mxGeometry x="550" y="245" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="OKE" value="200 · CacheKind.Exact" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#dbeafe;strokeColor=#1d4ed8;" vertex="1" parent="1">
+          <mxGeometry x="555" y="110" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="L2" value="L2 semantic&#10;(pgvector KNN)" style="rhombus;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1d4ed8;" vertex="1" parent="1">
+          <mxGeometry x="740" y="245" width="150" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="OKS" value="200 · CacheKind.Semantic + score" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#dbeafe;strokeColor=#1d4ed8;" vertex="1" parent="1">
+          <mxGeometry x="740" y="100" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="RENDER" value="Render prompt&#10;(Scriban)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="950" y="255" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="LLM" value="LLM call + content-retry" style="shape=process;whiteSpace=wrap;html=1;fillColor=#fde8c8;strokeColor=#b8860b;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="255" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="E503" value="503 degraded" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fde8c8;strokeColor=#b8860b;" vertex="1" parent="1">
+          <mxGeometry x="1130" y="120" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="OUT" value="Output guardrail&#10;(coherence + status)" style="rhombus;whiteSpace=wrap;html=1;fillColor=#d1e7dd;strokeColor=#146c43;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="245" width="150" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="E502" value="502 incoherent" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fde8c8;strokeColor=#b8860b;" vertex="1" parent="1">
+          <mxGeometry x="1315" y="420" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="DECLINE" value="200 · graceful decline&#10;(OutOfScope / InsufficientInfo)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#d1e7dd;strokeColor=#146c43;" vertex="1" parent="1">
+          <mxGeometry x="1305" y="490" width="170" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="WRITE" value="Cache write&#10;(L1 valid; L2 only if Estimated)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1d4ed8;" vertex="1" parent="1">
+          <mxGeometry x="1520" y="250" width="170" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="OKN" value="200 · CacheKind.None" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1740" y="260" width="140" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="REQ" target="VAL"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="no" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="VAL" target="E400V"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="yes" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="VAL" target="MOD"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" value="flagged (EXCEPTION)" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="MOD" target="E400M"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e5" value="ok" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="MOD" target="L1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" value="hit" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="L1" target="OKE"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7" value="miss" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="L1" target="L2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e8" value="hit &#8805; threshold &amp; enforce" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="L2" target="OKS"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" value="miss / shadow / below" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="L2" target="RENDER"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9b" value="fail-open" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;" edge="1" parent="1" source="L2" target="RENDER"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="RENDER" target="LLM"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e11" value="all providers down" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="LLM" target="E503"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="LLM" target="OUT"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e13" value="incoherent (FIX·RETRY)" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="OUT" target="E502"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e14" value="decline / low-conf (FILTER)" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="OUT" target="DECLINE"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e15" value="Estimated" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="OUT" target="WRITE"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e16" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="WRITE" target="OKN"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

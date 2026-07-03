@@ -2,129 +2,129 @@
 
 ## Purpose
 
-Generar estimaciones de proyectos como un objeto tipado (`EstimationResult`) con schema garantizado por el proveedor LLM, validación de coherencia interna de negocio, y exposición como respuesta JSON tipada (no-streaming) por el endpoint `POST /estimate`. El LLM deja de ser una caja que produce texto libre y pasa a ser una función con tipo de retorno.
+Generate project estimates as a typed object (`EstimationResult`) with a schema guaranteed by the LLM provider, internal business-coherence validation, and exposure as a typed (non-streaming) JSON response by the `POST /estimate` endpoint. The LLM stops being a box that produces free text and becomes a function with a typed return.
 
 ## Requirements
 
-### Requirement: Tipo de retorno estructurado para la estimación
+### Requirement: Structured return type for the estimation
 
-El servicio de estimación SHALL devolver un objeto tipado `EstimationResult`. `EstimationResult` MUST contener un discriminador `Status` (`EstimationStatus`: `Estimated`, `OutOfScope`, `InsufficientInfo`), un resumen (`Summary`), totales (`TotalDurationWeeks`, `TotalCostEur`, `ConfidencePct`) y una lista de fases (`Phases`). Cuando `Status == Estimated`, el resultado MUST contener al menos una fase y totales coherentes; cuando `Status` es `OutOfScope` o `InsufficientInfo`, `Phases` MUST estar vacía, los totales MUST ser `0`, y `Summary` MUST explicar por qué no se estima. El JSON Schema enviado al LLM MUST derivarse de este tipo (vía MEAI) y MUST permitir la forma degradada (fases vacías y totales en `0`).
+The estimation service SHALL return a typed `EstimationResult` object. `EstimationResult` MUST contain a `Status` discriminator (`EstimationStatus`: `Estimated`, `OutOfScope`, `InsufficientInfo`), a summary (`Summary`), totals (`TotalDurationWeeks`, `TotalCostEur`, `ConfidencePct`) and a list of phases (`Phases`). When `Status == Estimated`, the result MUST contain at least one phase and coherent totals; when `Status` is `OutOfScope` or `InsufficientInfo`, `Phases` MUST be empty, the totals MUST be `0`, and `Summary` MUST explain why no estimate is produced. The JSON Schema sent to the LLM MUST be derived from this type (via MEAI) and MUST allow the degraded shape (empty phases and totals at `0`).
 
-#### Scenario: Estimación normal llega tipada con Status=Estimated
+#### Scenario: A normal estimate arrives typed with Status=Estimated
 
-- **WHEN** la descripción es un proyecto de software estimable y el LLM responde correctamente
-- **THEN** el `EstimationResult` tiene `Status == Estimated`, una o más fases y totales que cuadran
+- **WHEN** the description is an estimable software project and the LLM responds correctly
+- **THEN** the `EstimationResult` has `Status == Estimated`, one or more phases, and totals that add up
 
-#### Scenario: La forma degradada es representable
+#### Scenario: The degraded shape is representable
 
-- **WHEN** el modelo declina estimar (fuera de scope o info insuficiente) devolviendo `Phases` vacía y totales en `0`
-- **THEN** la respuesta deserializa sin error y NO viola el schema (la forma degradada es legal)
+- **WHEN** the model declines to estimate (out of scope or insufficient info) by returning an empty `Phases` and totals at `0`
+- **THEN** the response deserializes without error and does NOT violate the schema (the degraded shape is legal)
 
-### Requirement: Reintento ante incumplimiento del schema
+### Requirement: Retry on schema violation
 
-Cuando el LLM devuelve una respuesta que no respeta el JSON Schema, el servicio (vía MEAI) SHALL reintentar automáticamente antes de fallar. Si tras los reintentos la respuesta sigue sin deserializar, el servicio MUST propagar una excepción explícita en lugar de devolver un objeto con campos vacíos.
+When the LLM returns a response that does not comply with the JSON Schema, the service (via MEAI) SHALL retry automatically before failing. If after the retries the response still does not deserialize, the service MUST propagate an explicit exception instead of returning an object with empty fields.
 
-#### Scenario: JSON inválido se reintenta
+#### Scenario: Invalid JSON is retried
 
-- **WHEN** el modelo devuelve JSON que no encaja con el schema
-- **THEN** MEAI reintenta la llamada antes de rendirse
+- **WHEN** the model returns JSON that does not match the schema
+- **THEN** MEAI retries the call before giving up
 
-#### Scenario: Fallo tras agotar reintentos
+#### Scenario: Failure after exhausting retries
 
-- **WHEN** la deserialización sigue fallando tras los reintentos
-- **THEN** se lanza una excepción de deserialización y el endpoint responde con un error explícito (no un cuerpo con datos vacíos)
+- **WHEN** deserialization still fails after the retries
+- **THEN** a deserialization exception is thrown and the endpoint responds with an explicit error (not a body with empty data)
 
-### Requirement: Validación de coherencia interna de negocio
+### Requirement: Internal business-coherence validation
 
-Sobre el `EstimationResult` ya deserializado, el sistema SHALL aplicar `EstimationResultValidator` (FluentValidation) de forma **condicionada al `Status`**. Cuando `Status == Estimated`, las reglas MUST incluir: `Phases` no vacía, suma de `DurationWeeks` cuadra con `TotalDurationWeeks` (±1 semana) y suma de `CostEur` cuadra con `TotalCostEur` (±5%, con `TotalCostEur == 0` exigiendo suma de fases `0`). Cuando `Status` es `OutOfScope` o `InsufficientInfo`, las reglas MUST exigir `Phases` vacía, totales en `0` y `Summary` no vacío. Un resultado válido con `Status != Estimated` NO es un error: es una degradación con gracia.
+Over the already-deserialized `EstimationResult`, the system SHALL apply `EstimationResultValidator` (FluentValidation) **conditioned on `Status`**. When `Status == Estimated`, the rules MUST include: non-empty `Phases`, the sum of `DurationWeeks` matches `TotalDurationWeeks` (±1 week), and the sum of `CostEur` matches `TotalCostEur` (±5%, with `TotalCostEur == 0` requiring a phase sum of `0`). When `Status` is `OutOfScope` or `InsufficientInfo`, the rules MUST require empty `Phases`, totals at `0`, and a non-empty `Summary`. A valid result with `Status != Estimated` is NOT an error: it is a graceful degradation.
 
-#### Scenario: Estimación coherente pasa la validación
+#### Scenario: A coherent estimate passes validation
 
-- **WHEN** un resultado `Estimated` tiene fases cuyas sumas cuadran con los totales
-- **THEN** la validación pasa y el resultado se sirve
+- **WHEN** an `Estimated` result has phases whose sums match the totals
+- **THEN** validation passes and the result is served
 
-#### Scenario: Declinación válida NO se trata como error
+#### Scenario: A valid decline is NOT treated as an error
 
-- **WHEN** un resultado tiene `Status == OutOfScope`, `Phases` vacía, totales en `0` y un `Summary` explicativo
-- **THEN** la validación pasa y el endpoint responde `200` (no un error)
+- **WHEN** a result has `Status == OutOfScope`, empty `Phases`, totals at `0`, and an explanatory `Summary`
+- **THEN** validation passes and the endpoint responds `200` (not an error)
 
-#### Scenario: Estimación incoherente falla la validación
+#### Scenario: An incoherent estimate fails validation
 
-- **WHEN** un resultado `Estimated` tiene fases cuyas sumas NO cuadran con los totales
-- **THEN** la validación falla y dispara el reintento de contenido (capability `estimation-guardrails`)
+- **WHEN** an `Estimated` result has phases whose sums do NOT match the totals
+- **THEN** validation fails and triggers the content retry (capability `estimation-guardrails`)
 
-### Requirement: Endpoint POST devuelve JSON tipado, no SSE
+### Requirement: POST endpoint returns typed JSON, not SSE
 
-El endpoint `/estimate` SHALL ser un `POST` que recibe el `EstimationRequest` en el **cuerpo JSON** (no por query string, ya que sin SSE no hay restricción de `EventSource`/GET). Los enums (`ProjectType`, `DetailLevel`, `OutputFormat`) MUST aceptarse como cadenas (p. ej. `"WebSaaS"`). SHALL devolver una respuesta JSON tipada `EstimationResponse` (que encapsula `EstimationResult`, la `CallMetadata` de la llamada y `PromptVersion`) mediante `Results.Ok`, y NO MUST emitir un flujo `text/event-stream`. Cuando el `EstimationResult` devuelto por el LLM falla la validación de coherencia de negocio (`EstimationResultValidator`), el endpoint MUST responder `502 Bad Gateway` (no `500`), porque la respuesta incoherente proviene del proveedor upstream y no de un fallo del servidor. El endpoint MUST documentar el contrato con `.Accepts<EstimationRequest>("application/json")`, `.Produces<EstimationResponse>(200)`, `.ProducesProblem(400)`, `.ProducesProblem(502)` y `.ProducesProblem(503)`.
+The `/estimate` endpoint SHALL be a `POST` that receives the `EstimationRequest` in the **JSON body** (not via query string, since without SSE there is no `EventSource`/GET restriction). The enums (`ProjectType`, `DetailLevel`, `OutputFormat`) MUST be accepted as strings (e.g. `"WebSaaS"`). It SHALL return a typed `EstimationResponse` JSON response (which wraps `EstimationResult`, the call's `CallMetadata`, and `PromptVersion`) via `Results.Ok`, and MUST NOT emit a `text/event-stream` stream. When the `EstimationResult` returned by the LLM fails the business-coherence validation (`EstimationResultValidator`), the endpoint MUST respond `502 Bad Gateway` (not `500`), because the incoherent response comes from the upstream provider and not from a server failure. The endpoint MUST document the contract with `.Accepts<EstimationRequest>("application/json")`, `.Produces<EstimationResponse>(200)`, `.ProducesProblem(400)`, `.ProducesProblem(502)` and `.ProducesProblem(503)`.
 
-#### Scenario: Petición válida devuelve 200 con el resultado tipado
+#### Scenario: A valid request returns 200 with the typed result
 
-- **WHEN** llega un `POST /estimate` con un `EstimationRequest` válido en el cuerpo y el LLM responde correctamente
-- **THEN** el endpoint responde `200 OK` con un cuerpo JSON con la forma de `EstimationResponse` (`result`, `metadata`, `promptVersion`)
+- **WHEN** a `POST /estimate` arrives with a valid `EstimationRequest` in the body and the LLM responds correctly
+- **THEN** the endpoint responds `200 OK` with a JSON body shaped as `EstimationResponse` (`result`, `metadata`, `promptVersion`)
 
-#### Scenario: Petición inválida devuelve 400
+#### Scenario: An invalid request returns 400
 
-- **WHEN** el `EstimationRequest` del cuerpo no pasa `EstimationRequestValidator`
-- **THEN** el endpoint responde `400 Bad Request` con el mensaje del primer error y no llama al LLM
+- **WHEN** the `EstimationRequest` in the body does not pass `EstimationRequestValidator`
+- **THEN** the endpoint responds `400 Bad Request` with the message of the first error and does not call the LLM
 
-#### Scenario: Verbo GET ya no se admite
+#### Scenario: The GET verb is no longer supported
 
-- **WHEN** se hace `GET /estimate`
-- **THEN** el endpoint responde `405 Method Not Allowed`
+- **WHEN** a `GET /estimate` is made
+- **THEN** the endpoint responds `405 Method Not Allowed`
 
-#### Scenario: Resultado incoherente devuelve 502
+#### Scenario: An incoherent result returns 502
 
-- **WHEN** el LLM devuelve un `EstimationResult` que no pasa `EstimationResultValidator` (p. ej. los totales no cuadran con la suma de las fases)
-- **THEN** el endpoint responde `502 Bad Gateway` con el mensaje del primer error de validación y no devuelve el resultado
+- **WHEN** the LLM returns an `EstimationResult` that does not pass `EstimationResultValidator` (e.g. the totals do not match the sum of the phases)
+- **THEN** the endpoint responds `502 Bad Gateway` with the message of the first validation error and does not return the result
 
-#### Scenario: Todos los proveedores caídos devuelve 503
+#### Scenario: All providers down returns 503
 
-- **WHEN** la cadena de failover agota todos los proveedores y lanza `ServiceDegradedException`
-- **THEN** el endpoint responde `503 Service Unavailable`
+- **WHEN** the failover chain exhausts all providers and throws `ServiceDegradedException`
+- **THEN** the endpoint responds `503 Service Unavailable`
 
-### Requirement: El servicio siempre devuelve el shape rico
+### Requirement: The service always returns the rich shape
 
-El servicio de IA SHALL devolver siempre `EstimationResult` (el shape rico) y NUNCA una forma específica de presentación. El `OutputFormat` del `EstimationRequest` MUST tratarse únicamente como una pista para el prompt (`system.j2`), no como un selector del tipo de retorno del servicio. La elección de presentación (tabla, narrativa, etc.) MUST vivir en el frontend.
+The AI service SHALL always return `EstimationResult` (the rich shape) and NEVER a presentation-specific form. The `OutputFormat` of the `EstimationRequest` MUST be treated solely as a hint for the prompt (`system.j2`), not as a selector of the service's return type. The presentation choice (table, narrative, etc.) MUST live in the frontend.
 
-#### Scenario: OutputFormat no cambia el tipo de retorno
+#### Scenario: OutputFormat does not change the return type
 
-- **WHEN** el `EstimationRequest` indica `PhasesTable`, `LineItems` o `Narrative`
-- **THEN** el servicio devuelve siempre un `EstimationResult` con la misma forma; solo varía el contenido del `Summary`/`Assumptions` según el prompt
+- **WHEN** the `EstimationRequest` indicates `PhasesTable`, `LineItems` or `Narrative`
+- **THEN** the service always returns an `EstimationResult` with the same shape; only the content of `Summary`/`Assumptions` varies according to the prompt
 
-#### Scenario: La presentación vive en el frontend
+#### Scenario: Presentation lives in the frontend
 
-- **WHEN** el frontend recibe el `EstimationResponse`
-- **THEN** decide cómo renderizarlo (tabla a partir de `phases`, o narrativa a partir de `summary`) sin que el servicio IA conozca el formato de presentación
+- **WHEN** the frontend receives the `EstimationResponse`
+- **THEN** it decides how to render it (a table from `phases`, or narrative from `summary`) without the AI service knowing the presentation format
 
-### Requirement: Caché y metadata preservadas sobre el objeto tipado
+### Requirement: Cache and metadata preserved over the typed object
 
-El sistema SHALL conservar el comportamiento de caché Redis y de recogida de metadata sobre el flujo no-streaming. El `CachedEstimationDecorator` MUST cachear el `EstimationResult` completo (serializado) bajo la misma estrategia de clave (incluido `modelFingerprint`). La metadata (`CallMetadata`: proveedor, modelo, tokens de entrada/salida, `FinishReason`, coste, duración, `FromCache`) MUST recogerse desde `ChatResponse<EstimationResult>`, registrarse en métricas una sola vez, y **devolverse al cliente dentro de `EstimationResponse.Metadata`** para que el frontend pueda mostrar qué modelo/proveedor resolvió la estimación.
+The system SHALL preserve the Redis cache behavior and the metadata collection over the non-streaming flow. The `CachedEstimationDecorator` MUST cache the complete (serialized) `EstimationResult` under the same key strategy (including `modelFingerprint`). The metadata (`CallMetadata`: provider, model, input/output tokens, `FinishReason`, cost, duration, `FromCache`) MUST be collected from `ChatResponse<EstimationResult>`, recorded in metrics exactly once, and **returned to the client inside `EstimationResponse.Metadata`** so the frontend can show which model/provider resolved the estimate.
 
-#### Scenario: Cache hit devuelve el objeto cacheado
+#### Scenario: A cache hit returns the cached object
 
-- **WHEN** existe una entrada en caché para la clave de la petición
-- **THEN** se devuelve el `EstimationResult` deserializado desde caché sin llamar al LLM, registrando el hit en métricas
+- **WHEN** a cache entry exists for the request key
+- **THEN** the `EstimationResult` deserialized from cache is returned without calling the LLM, recording the hit in metrics
 
-#### Scenario: Cache miss cachea el resultado completo
+#### Scenario: A cache miss caches the complete result
 
-- **WHEN** no existe entrada en caché y el LLM responde
-- **THEN** el resultado tipado completo se serializa y se guarda en caché con su TTL, y se registra el miss
+- **WHEN** no cache entry exists and the LLM responds
+- **THEN** the complete typed result is serialized and stored in cache with its TTL, and the miss is recorded
 
-#### Scenario: Métricas de coste y tokens se registran una vez
+#### Scenario: Cost and token metrics are recorded once
 
-- **WHEN** la llamada al LLM completa (no desde caché)
-- **THEN** se registran tokens, coste, `FinishReason` y duración una única vez a partir de `ChatResponse<EstimationResult>`
+- **WHEN** the LLM call completes (not from cache)
+- **THEN** tokens, cost, `FinishReason` and duration are recorded exactly once from `ChatResponse<EstimationResult>`
 
-### Requirement: Failover entre proveedores sobre retorno tipado
+### Requirement: Provider failover over the typed return
 
-El `ProviderFailoverPipeline` SHALL mantener el failover ordenado entre proveedores con la nueva firma `Task<EstimationResult>`. Si un proveedor falla de forma transitoria, el pipeline MUST reintentar según la estrategia de backoff y, si se agotan los intentos, MUST caer al siguiente proveedor. Si todos los proveedores fallan, MUST lanzarse `ServiceDegradedException`.
+The `ProviderFailoverPipeline` SHALL maintain ordered failover across providers with the new `Task<EstimationResult>` signature. If a provider fails transiently, the pipeline MUST retry according to the backoff strategy and, if the attempts are exhausted, MUST fall through to the next provider. If all providers fail, `ServiceDegradedException` MUST be thrown.
 
-#### Scenario: Caída a proveedor secundario
+#### Scenario: Fall through to a secondary provider
 
-- **WHEN** el proveedor primario falla con un error recuperable tras agotar reintentos
-- **THEN** el pipeline invoca al siguiente proveedor registrado y devuelve su `EstimationResult`
+- **WHEN** the primary provider fails with a recoverable error after exhausting retries
+- **THEN** the pipeline invokes the next registered provider and returns its `EstimationResult`
 
-#### Scenario: Todos los proveedores agotados
+#### Scenario: All providers exhausted
 
-- **WHEN** ningún proveedor logra producir un `EstimationResult` válido
-- **THEN** el pipeline lanza `ServiceDegradedException`
+- **WHEN** no provider manages to produce a valid `EstimationResult`
+- **THEN** the pipeline throws `ServiceDegradedException`

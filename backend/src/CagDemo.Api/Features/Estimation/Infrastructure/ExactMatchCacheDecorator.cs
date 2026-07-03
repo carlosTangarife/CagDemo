@@ -9,20 +9,20 @@ using Microsoft.Extensions.Logging;
 
 namespace CagDemo.Features.Estimation.Infrastructure;
 
-public class CachedEstimationDecorator : IEstimationService
+public class ExactMatchCacheDecorator : IEstimationService
 {
     private readonly IEstimationService _inner;
     private readonly IDistributedCache _cache;
     private readonly int _ttlSeconds;
-    private readonly ILogger<CachedEstimationDecorator> _logger;
+    private readonly ILogger<ExactMatchCacheDecorator> _logger;
     private readonly IMetricsRecorder _metrics;
     private readonly string _modelFingerprint;
 
-    public CachedEstimationDecorator(
+    public ExactMatchCacheDecorator(
         IEstimationService inner,
         IDistributedCache cache,
         int ttlSeconds,
-        ILogger<CachedEstimationDecorator> logger,
+        ILogger<ExactMatchCacheDecorator> logger,
         IMetricsRecorder metrics,
         string modelFingerprint)
     {
@@ -49,7 +49,8 @@ public class CachedEstimationDecorator : IEstimationService
             _logger.LogInformation("[Cache] HIT {Key}", key);
             return new EstimationOutcome(cached, new CallMetadata(
                 Provider: "cache", Model: "redis", InputTokens: 0, OutputTokens: 0,
-                FromCache: true, DurationMs: 0, FinishReason: null, CostEstimateUsd: 0));
+                FromCache: true, DurationMs: 0, FinishReason: null, CostEstimateUsd: 0,
+                CacheKind: CacheKind.Exact));
         }
 
         _metrics.RecordCacheMiss();

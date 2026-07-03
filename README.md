@@ -44,10 +44,13 @@ Client POSTs an EstimationRequest (JSON body):
 | Prompt versioning | `Templates/{v1,v2}/` (`PromptVersion` in config) | Enables switching prompt versions at runtime |
 | CAG context | `Cache/*.md` (static markdown examples) | Anchors LLM output to historical format and pricing |
 | Structured output | MEAI `GetResponseAsync<EstimationResult>` | Binds the response to a JSON Schema derived from `EstimationResult` |
-| Cache | Redis via `CachedEstimationDecorator` | KV cache keyed by `sha256(request):sha256(context):modelFingerprint` |
+| Cache (L1 exact) | Redis via `ExactMatchCacheDecorator` | KV cache keyed by `sha256(request):sha256(context):modelFingerprint` |
+| Cache (L2 semantic) | pgvector via `SemanticCacheDecorator` | Catches paraphrases/cross-lingual re-asks by embedding the description; optional, ships in shadow-mode |
 | Model fingerprint | SHA256 of `provider\|model\|version\|templateContent` | Invalidates cache when prompt or model changes |
 | Resiliency | Retry + failover chain | Retries per provider, falls through the configured provider chain |
 | Telemetry | OpenTelemetry + Aspire Dashboard | Metrics, traces, logs |
+
+**Visual:** the end-to-end pipeline, failure policies, and both caches → [`diagrams/estimation-pipeline.png`](diagrams/estimation-pipeline.png) (living diagram; source `.drawio`/`.md` alongside).
 
 ## LLM Providers
 

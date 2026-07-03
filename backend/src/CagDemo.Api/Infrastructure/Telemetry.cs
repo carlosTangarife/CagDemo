@@ -66,4 +66,8 @@ public static class Telemetry
     public static readonly Counter<long> ContentRetries = _meter.CreateCounter<long>(
         "cagdemo.llm.content_retries",
         description: "Content-level retries (output failed business validation, re-asked the model)");
+
+    public static readonly Counter<long> SemanticLookups = _meter.CreateCounter<long>(
+        "cagdemo.semantic.lookups",
+        description: "Semantic (L2) cache lookups tagged by whether the neighbor was used and its score bucket");
 }

@@ -44,7 +44,7 @@ backend/src/CagDemo.Api/
 │   │   ├── Domain/                 ← EstimationRequest/Result/Response/Outcome,
 │   │   │                             CallMetadata, IEstimationService, exceptions
 │   │   ├── Application/            ← AiEstimationService, EstimationHandler, validators, PricingService
-│   │   ├── Infrastructure/        ← CachedEstimationDecorator, ProviderFailoverPipeline, ModelFingerprint
+│   │   ├── Infrastructure/        ← ExactMatchCacheDecorator, SemanticCacheDecorator, PgVectorSemanticCacheStore, ProviderFailoverPipeline, ModelFingerprint
 │   │   ├── Presentation/          ← EstimationEndpoint
 │   │   └── DependencyInjection.cs ← AddEstimationFeature (slice DI: providers + pipeline + cache decorator)
 │   ├── Context/                    ← GET /estimation-context  (sidebar data)
@@ -60,7 +60,7 @@ backend/src/CagDemo.Api/
 ├── Framework/                      ← IEndpoint (reflection-scanned)
 ├── Extensions/                     ← DI extension methods (OTel, endpoint scanner)
 ├── Templates/
-│   ├── v1/{system,user}.j2         ← Scriban prompt templates
+│   ├── v1../v4/{system,user,examples}.j2  ← Scriban prompt templates (v4 active)
 │   └── v2/{system,user,examples}.j2
 ├── Cache/
 │   └── *.md                        ← Reference estimation examples (the CAG "cache")
@@ -72,16 +72,27 @@ backend/src/CagDemo.Api/
 
 ```
 IEstimationService (what endpoints see)
-    └── CachedEstimationDecorator        ← Redis KV cache (cache-aside) + hit/miss metrics
-            └── ProviderFailoverPipeline  ← ordered provider failover + retry/backoff
-                    ├── AiEstimationService("gemini")    ← primary
-                    ├── AiEstimationService("openai")    ← secondary
-                    └── AiEstimationService("anthropic") ← tertiary
+    └── ExactMatchCacheDecorator          ← L1: Redis KV cache (exact hash) + hit/miss metrics
+            └── SemanticCacheDecorator    ← L2: OpenAI embedding + pgvector KNN (optional; shadow-mode by default)
+                    └── ProviderFailoverPipeline  ← ordered provider failover + retry/backoff
+                            ├── AiEstimationService("gemini")    ← primary
+                            ├── AiEstimationService("openai")    ← secondary
+                            └── AiEstimationService("anthropic") ← tertiary
 ```
 
-Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in the Estimation slice DI at startup (`Features/Estimation/DependencyInjection.cs` → `AddEstimationFeature` wraps `ProviderFailoverPipeline` in `CachedEstimationDecorator`).
+Ordered cheapest-first: the exact hash lookup (L1) runs before the embedding call (L2), which runs before the LLM. On a full miss, both caches write. The semantic layer is present only when `SemanticCache.Enabled` is true and an OpenAI key exists; otherwise the chain is L1 → pipeline. Each layer is independent and replaceable. `EstimationEndpoint` only knows about `IEstimationService` — the decorator stack is assembled in the Estimation slice DI at startup (`Features/Estimation/DependencyInjection.cs` → `AddEstimationFeature` wraps `ProviderFailoverPipeline` in `SemanticCacheDecorator` (optional) and then `ExactMatchCacheDecorator`).
+
+The semantic cache serves a neighbor only when its cosine similarity (`1 - distance`, surfaced as `CallMetadata.SimilarityScore`) is ≥ `SimilarityThreshold`; ships in shadow mode (computes + logs + writes, never bypasses the LLM) until calibrated. Only `Status == Estimated` results are written to L2.
 
 > The illustrative chain above lists `gemini → openai → anthropic`; the **active** order is config-driven (`Llm.Resilience` in `appsettings.json`).
+
+### Pipeline & failure policies (living diagram)
+
+The full `/estimate` flow — the 6 steps, the two response caches (L1 exact / L2 semantic), and the three guardrail failure policies (red = **exception/abort**, amber = **fix·retry**, green = **filter/graceful decline**):
+
+![CagDemo estimation pipeline — steps, failure policies, and the L1/L2 caches](../../../diagrams/estimation-pipeline.png)
+
+> Living diagram — editable source `diagrams/estimation-pipeline.drawio`; Mermaid + node/edge tables with `file:line` refs in `diagrams/estimation-pipeline.md`. Regenerate after pipeline changes with the `diagram-export` skill (`node .claude/skills/diagram-export/scripts/render.cjs diagrams/estimation-pipeline.md diagrams/estimation-pipeline.png`).
 
 ---
 
@@ -141,7 +152,7 @@ Enums (`projectType`, `detailLevel`, `outputFormat`) are accepted as strings (e.
     "fromCache": false, "durationMs": 3290,
     "finishReason": "stop", "costEstimateUsd": 0.0008
   },
-  "promptVersion": "v3"
+  "promptVersion": "v4"
 }
 ```
 
@@ -161,7 +172,7 @@ On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"c
 | `502` | `incoherent` | The LLM could not return a coherent result after content retries (`IncoherentEstimationException`) — *Bad Gateway* because the bad data came from upstream |
 | `503` | `degraded` | All providers exhausted (`ServiceDegradedException`) |
 
-**Guardrail pipeline (defense in depth):** input moderation runs *before* the cache lookup (an unsafe input never gets a fast cached answer); output business-validation runs *inside* `AiEstimationService` with a content-retry loop (re-ask the model with the validation error appended, up to `MaxContentRetries`), so only valid results are ever cached. Content retries are distinct from the transport retries in `ProviderFailoverPipeline`. A coherent-but-hallucinated result that sums correctly is **not** caught — that needs LLM-as-judge (not yet implemented).
+**Guardrail pipeline (defense in depth):** input moderation runs *before* the cache lookup (an unsafe input never gets a fast cached answer). Its prompt-injection detection is **regex-based** (whitespace-robust; catches `ignore … instructions`, `forget everything`, `new instructions:`, role-hijacks, and stray `<system>`/`</project_description>` tags), alongside PII regex and the OpenAI Moderation API. Output business-validation runs *inside* `AiEstimationService` with a content-retry loop (re-ask the model with the validation error appended, up to `MaxContentRetries`), followed by a low-confidence **filter** (`ScopeResponseFilter`) that re-classifies a low-confidence `Estimated` as an `InsufficientInfo` decline (never throws) — so only valid, filtered results are ever cached. Content retries are distinct from the transport retries in `ProviderFailoverPipeline`. There is also a **prompt-level** defense: the `v4` system prompt (`Templates/v4/system.j2`) contains a `<security>` block instructing the model to treat everything inside `<project_description>` as untrusted input it must never obey — belt-and-suspenders with the regex input guardrail. A coherent-but-hallucinated result that sums correctly is **not** caught — that needs LLM-as-judge (not yet implemented).
 
 ---
 
@@ -174,7 +185,7 @@ On a cache hit, `metadata.fromCache` is `true` and `provider`/`model` report `"c
 | **Google.GenAI** | 1.8.0 | Gemini SDK with native MEAI adapter |
 | **Anthropic SDK** | 12.29.0 | Claude SDK with MEAI adapter |
 | **OpenAI SDK** | via MEAI | GPT models via MEAI wrapper |
-| **Scriban** | — | `.j2` prompt template rendering (`Templates/v1`, `v2`, `v3`) |
+| **Scriban** | — | `.j2` prompt template rendering (`Templates/v1`–`v4`; `v4` active — adds the `<security>` anti-injection block) |
 | **FluentValidation** | — | Request and status-aware result coherence validation |
 | **Microsoft.Extensions.Caching.StackExchangeRedis** | 8.0.0 | `IDistributedCache` backed by Redis |
 | **OpenTelemetry** | 1.11.x | Traces, metrics, logs exported via OTLP |
@@ -196,7 +207,7 @@ MEAI (`Microsoft.Extensions.AI`) is the key architectural decision for LLM integ
 
 The system is designed with `ICacheService` as the seam — replacing `LocalFileCacheService` with a vector-search implementation is the planned evolution to RAG.
 
-> **Two distinct "caches" in this system** — don't confuse them: `ICacheService` / `LocalFileCacheService` reads the CAG **context** (`Cache/*.md`) injected into every prompt, while `IDistributedCache` (Redis, behind `CachedEstimationDecorator`) caches the **LLM response** keyed by request + context + model fingerprint.
+> **Distinct "caches" in this system** — don't confuse them: `ICacheService` / `LocalFileCacheService` reads the CAG **context** (`Cache/*.md`) injected into every prompt, while the **response** caches store the **LLM result** — `IDistributedCache` (Redis, behind `ExactMatchCacheDecorator`) keyed by exact request + context + model fingerprint (L1), and pgvector (behind `SemanticCacheDecorator`) keyed by the deterministic bucket + description embedding (L2).
 
 ---
 
@@ -263,7 +274,7 @@ Every Redis entry uses a 3-segment composite key:
 estimation:{requestHash}:{contextHash}:{modelFingerprint}
 ```
 
-- **requestHash** — SHA256 of the normalized request (`CachedEstimationDecorator.SerializeRequest`)
+- **requestHash** — SHA256 of the normalized request (`ExactMatchCacheDecorator.SerializeRequest`)
 - **contextHash** — SHA256 of the full `Cache/*.md` content (invalidates when examples change)
 - **modelFingerprint** — first 8 hex chars of SHA256(provider + model + prompt version + `system.j2` + `user.j2` + `examples.j2`) via `ModelFingerprint.Compute`, read from `ContentRootPath` (the same template copy the renderer renders); the model resolves cloud providers and LmStudio entries (by name). Computed once at startup; changes when the model or any prompt template changes
 
@@ -279,7 +290,7 @@ This ensures stale cache entries are never served after a deployment that change
     "Gemini":    { "Enabled": true,  "ApiKey": "", "Model": "gemini-2.5-flash" },
     "OpenAI":    { "Enabled": true,  "ApiKey": "", "Model": "gpt-4o-mini" },
     "Anthropic": { "Enabled": false, "ApiKey": "", "Model": "claude-sonnet-4-6" },
-    "PromptVersion": "v2",
+    "PromptVersion": "v4",
     "Resilience": {
       "PrimaryProvider":   "gemini",
       "SecondaryProvider": "openai",

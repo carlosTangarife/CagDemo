@@ -17,6 +17,7 @@ public class AiEstimationService : IEstimationService
     private readonly ChatOptions? _defaultOptions;
     private readonly string _provider;
     private readonly string _model;
+    private readonly IScopeResponseFilter? _scopeFilter;
 
     public AiEstimationService(
         IChatClient client,
@@ -27,7 +28,8 @@ public class AiEstimationService : IEstimationService
         int maxContentRetries = 2,
         ChatOptions? defaultOptions = null,
         string provider = "unknown",
-        string model = "unknown")
+        string model = "unknown",
+        IScopeResponseFilter? scopeFilter = null)
     {
         _client = client;
         _templateRenderer = templateRenderer;
@@ -38,6 +40,7 @@ public class AiEstimationService : IEstimationService
         _defaultOptions = defaultOptions;
         _provider = provider;
         _model = model;
+        _scopeFilter = scopeFilter;
     }
 
     public async Task<EstimationOutcome> ExecuteAsync(
@@ -73,7 +76,10 @@ public class AiEstimationService : IEstimationService
             var validation = _resultValidator.Validate(result);
             if (validation.IsValid)
             {
-                return new EstimationOutcome(result, BuildMetadata(response));
+                // Output filter (never throws): re-classify a low-confidence estimate as a graceful
+                // decline. Applied after validation, so only filtered results reach the caches.
+                EstimationResult finalResult = _scopeFilter?.Apply(result) ?? result;
+                return new EstimationOutcome(finalResult, BuildMetadata(response));
             }
 
             string error = validation.Errors[0].ErrorMessage;

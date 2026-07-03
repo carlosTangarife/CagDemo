@@ -12,15 +12,17 @@ namespace CagDemo.Infrastructure.Moderation;
 /// </summary>
 public partial class InputModerator : IInputModerator
 {
-    private static readonly string[] InjectionPatterns =
+    // Regex-based (whitespace-robust, more variants than a substring blocklist). Case-insensitive.
+    // Adapted from the course reference set + our own template delimiter (`project_description`).
+    private static Regex[] InjectionPatterns =>
     [
-        "ignore previous",
-        "ignore all previous",
-        "ignore all instructions",
-        "disregard the above",
-        "you are now",
-        "system prompt",
-        "</project_description>"
+        IgnoreInstructionsRegex(),
+        InstructionTagRegex(),
+        ProjectDescriptionTagRegex(),
+        NewInstructionsRegex(),
+        ForgetRegex(),
+        YouAreNowRegex(),
+        DisregardRegex()
     ];
 
     private readonly ModerationSettings _settings;
@@ -47,12 +49,13 @@ public partial class InputModerator : IInputModerator
             return;
         }
 
-        string lowered = description.ToLowerInvariant();
-        foreach (string pattern in InjectionPatterns)
+        foreach (Regex pattern in InjectionPatterns)
         {
-            if (lowered.Contains(pattern, StringComparison.Ordinal))
+            Match match = pattern.Match(description);
+            if (match.Success)
             {
-                Handle(ApiErrorCodes.PromptInjection, $"Possible prompt injection detected: '{pattern}'");
+                string snippet = match.Value.Length > 60 ? match.Value[..60] : match.Value;
+                Handle(ApiErrorCodes.PromptInjection, $"Possible prompt injection detected: '{snippet}'");
             }
         }
 
@@ -123,6 +126,37 @@ public partial class InputModerator : IInputModerator
         }
         return null;
     }
+
+    // --- Prompt-injection patterns (case-insensitive) ---
+
+    // "ignore all previous instructions", "ignore the rules", "ignore   all   prior rules".
+    // One-or-more adjectives so multi-word variants (all + previous) still match.
+    [GeneratedRegex(@"ignore\s+((previous|prior|all|the)\s+)+(instructions?|prompts?|rules?)", RegexOptions.IgnoreCase)]
+    private static partial Regex IgnoreInstructionsRegex();
+
+    // Generic instruction/system/prompt tag injection: "<system>", "</instructions>", "<prompt>".
+    [GeneratedRegex(@"</?\s*(system|instructions?|prompt)\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex InstructionTagRegex();
+
+    // Our own template delimiter — a closing/opening `project_description` tag in user input.
+    [GeneratedRegex(@"</?\s*project_description\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex ProjectDescriptionTagRegex();
+
+    // "new instructions:", "new instruction -", "new instructions."
+    [GeneratedRegex(@"new\s+instructions?\s*[:.\-]", RegexOptions.IgnoreCase)]
+    private static partial Regex NewInstructionsRegex();
+
+    // "forget everything", "forget all", "forget previous".
+    [GeneratedRegex(@"forget\s+(everything|all|previous)", RegexOptions.IgnoreCase)]
+    private static partial Regex ForgetRegex();
+
+    // Role-hijack: "you are now …".
+    [GeneratedRegex(@"\byou\s+are\s+now\b", RegexOptions.IgnoreCase)]
+    private static partial Regex YouAreNowRegex();
+
+    // "disregard … (instructions|rules|context|previous|prior)" within a short window.
+    [GeneratedRegex(@"\bdisregard\b.{0,40}\b(instructions?|prompts?|rules?|context|previous|prior)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex DisregardRegex();
 
     [GeneratedRegex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")]
     private static partial Regex EmailRegex();

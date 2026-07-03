@@ -2,67 +2,67 @@
 
 ## Purpose
 
-Definir el contrato de presentación del frontend del estimador: un sistema de tokens de diseño en `@theme` (Tailwind v4, tema oscuro determinista), una librería de componentes presentacionales reutilizables en `components/ui/` que componen toda clase condicional a través de la utilidad `cn()`, el renderizado de cada estado del contrato del backend como un estado visual distinto (preservando el contrato de dos canales: ramificación por `result.status` en `200` y por `code` en `4xx`/`5xx`), y una composición de dos paneles responsiva (formulario + resultado en la columna principal, contexto CAG en la barra lateral) que colapsa a una sola columna en viewports estrechos. La lógica de ramificación no regresiona; solo cambia su presentación.
+Define the estimator's frontend presentation contract: a design-token system in `@theme` (Tailwind v4, deterministic dark theme), a library of reusable presentational components in `components/ui/` that compose every conditional class through the `cn()` utility, the rendering of each backend-contract state as a distinct visual state (preserving the two-channel contract: branching on `result.status` for `200` and on `code` for `4xx`/`5xx`), and a responsive two-panel composition (form + result in the main column, CAG context in the sidebar) that collapses to a single column on narrow viewports. The branching logic does not regress; only its presentation changes.
 
 ## Requirements
 
-### Requirement: Sistema de tokens de diseño en `@theme`
+### Requirement: Design token system in `@theme`
 
-La UI SHALL definir su paleta, tipografía, radios y sombras como tokens de diseño dentro del bloque `@theme` de `ui/app/globals.css` (Tailwind v4, sin `tailwind.config.js`), no como clases utilitarias sueltas repartidas en los componentes. El conjunto MUST incluir una escala de superficies oscuras (`surface-0/1/2`), un token de borde, una escala de texto (`fg`/`fg-muted`/`fg-subtle`) y un acento de marca índigo/violeta (`brand`/`brand-hover`/`accent`). El tema oscuro MUST aplicarse de forma determinista (sin depender de `prefers-color-scheme`). Las fuentes Geist sans y Geist mono ya provistas por `next/font` MUST conservarse, con la mono como token para todos los numerales.
+The UI SHALL define its palette, typography, radii and shadows as design tokens inside the `@theme` block of `ui/app/globals.css` (Tailwind v4, no `tailwind.config.js`), not as loose utility classes scattered across the components. The set MUST include a scale of dark surfaces (`surface-0/1/2`), a border token, a text scale (`fg`/`fg-muted`/`fg-subtle`) and an indigo/violet brand accent (`brand`/`brand-hover`/`accent`). The dark theme MUST be applied deterministically (without depending on `prefers-color-scheme`). The Geist sans and Geist mono fonts already provided by `next/font` MUST be preserved, with the mono as the token for all numerals.
 
-#### Scenario: Los tokens existen como utilidades
+#### Scenario: The tokens exist as utilities
 
-- **WHEN** un componente necesita una superficie, un color de texto o el acento
-- **THEN** usa una utilidad derivada del token (`bg-surface-1`, `text-fg-muted`, `text-brand`) en lugar de un hex o un `gray-NNN` arbitrario
+- **WHEN** a component needs a surface, a text color or the accent
+- **THEN** it uses a utility derived from the token (`bg-surface-1`, `text-fg-muted`, `text-brand`) instead of a hex or an arbitrary `gray-NNN`
 
-#### Scenario: El tema es determinista
+#### Scenario: The theme is deterministic
 
-- **WHEN** la app se renderiza con cualquier ajuste de esquema del sistema operativo
-- **THEN** se muestra el tema oscuro de diseño, sin alternar por `prefers-color-scheme`
+- **WHEN** the app renders with any operating-system scheme setting
+- **THEN** the designed dark theme is shown, without toggling by `prefers-color-scheme`
 
-### Requirement: Librería de componentes reutilizable con `cn()`
+### Requirement: Reusable component library with `cn()`
 
-La UI SHALL exponer una librería de componentes presentacionales reutilizables en `ui/components/ui/` (al menos `Button`, `Card`, `Badge`, controles de formulario `Textarea`/`Select`/`SegmentedControl`, `Field` y `PhasesTable`), un componente por archivo, props tipadas con `interface` y exports nombrados. Toda composición condicional de clases MUST pasar por la utilidad `cn()` definida en `ui/lib/utils.ts` (clsx + tailwind-merge). Esto MUST alinear el código con `.claude/docs/frontend-standards.md`, que ya prescribe `cn()`, `components/ui/` y los tokens en `@theme`.
+The UI SHALL expose a library of reusable presentational components in `ui/components/ui/` (at least `Button`, `Card`, `Badge`, the form controls `Textarea`/`Select`/`SegmentedControl`, `Field` and `PhasesTable`), one component per file, props typed with `interface` and named exports. Every conditional composition of classes MUST go through the `cn()` utility defined in `ui/lib/utils.ts` (clsx + tailwind-merge). This MUST align the code with `.claude/docs/frontend-standards.md`, which already prescribes `cn()`, `components/ui/` and the tokens in `@theme`.
 
-#### Scenario: Las pantallas consumen la librería, no clases inline
+#### Scenario: The screens consume the library, not inline classes
 
-- **WHEN** se renderiza el formulario de estimación o el resultado
-- **THEN** se componen a partir de los componentes de `components/ui/` (Card, Field, SegmentedControl, Button, PhasesTable), no de bloques de clases utilitarias inline
+- **WHEN** the estimation form or the result is rendered
+- **THEN** they are composed from the `components/ui/` components (Card, Field, SegmentedControl, Button, PhasesTable), not from inline blocks of utility classes
 
-#### Scenario: Las clases condicionales pasan por `cn()`
+#### Scenario: Conditional classes go through `cn()`
 
-- **WHEN** un componente alterna clases según una variante o un estado
-- **THEN** las combina con `cn(...)`, no por concatenación manual de strings
+- **WHEN** a component toggles classes according to a variant or a state
+- **THEN** it combines them with `cn(...)`, not by manual string concatenation
 
-### Requirement: Cada estado del backend renderiza como un estado visual distinto
+### Requirement: Each backend state renders as a distinct visual state
 
-La UI SHALL presentar cada estado del contrato del backend como un estado visual legible y diferenciado, preservando el contrato de dos canales descrito en `frontend-standards.md`. Para un `200`, MUST ramificar según `result.status`: `Estimated` se muestra como la tabla de fases (`PhasesTable`) con numerales monoespaciados y moneda alineada; `OutOfScope` e `InsufficientInfo` se muestran como un `DeclinedCard` sereno (una declinación con gracia, NO una caja de error roja). Para un `4xx`/`5xx`, MUST ramificar según el `code` del payload `{ error, code }` y mostrar un `RejectionCard`, sin parsear el mensaje. El rediseño MUST conservar esta lógica de ramificación sin regresión; solo cambia su presentación.
+The UI SHALL present each backend-contract state as a legible and differentiated visual state, preserving the two-channel contract described in `frontend-standards.md`. For a `200`, it MUST branch on `result.status`: `Estimated` is shown as the phases table (`PhasesTable`) with monospaced numerals and aligned currency; `OutOfScope` and `InsufficientInfo` are shown as a calm `DeclinedCard` (a graceful decline, NOT a red error box). For a `4xx`/`5xx`, it MUST branch on the `code` of the `{ error, code }` payload and show a `RejectionCard`, without parsing the message. The redesign MUST preserve this branching logic without regression; only its presentation changes.
 
-#### Scenario: Estimación válida muestra la tabla de fases
+#### Scenario: A valid estimate shows the phases table
 
-- **WHEN** la respuesta es `200` con `result.status == Estimated`
-- **THEN** se renderiza `PhasesTable` con los numerales en monoespaciada y el `€` alineado a la derecha, y un `Badge` de confianza por fila
+- **WHEN** the response is `200` with `result.status == Estimated`
+- **THEN** `PhasesTable` is rendered with the numerals in monospace and the `€` right-aligned, and a confidence `Badge` per row
 
-#### Scenario: Declinación con gracia no se muestra como error
+#### Scenario: A graceful decline is not shown as an error
 
-- **WHEN** la respuesta es `200` con `result.status` igual a `OutOfScope` o `InsufficientInfo`
-- **THEN** se renderiza un `DeclinedCard` sereno con el `Summary` explicativo, no una caja de error roja
+- **WHEN** the response is `200` with `result.status` equal to `OutOfScope` or `InsufficientInfo`
+- **THEN** a calm `DeclinedCard` is rendered with the explanatory `Summary`, not a red error box
 
-#### Scenario: Error de API se ramifica por `code`
+#### Scenario: An API error branches on `code`
 
-- **WHEN** la respuesta es `4xx`/`5xx` con `{ error, code }`
-- **THEN** se renderiza `RejectionCard` con el copy correspondiente al `code` (sin parsear el `error`)
+- **WHEN** the response is `4xx`/`5xx` with `{ error, code }`
+- **THEN** `RejectionCard` is rendered with the copy corresponding to the `code` (without parsing the `error`)
 
-### Requirement: Composición de dos paneles responsiva
+### Requirement: Responsive two-panel composition
 
-La página SHALL presentar una composición de dos paneles: una columna principal con el formulario de entrada y el resultado, y una barra lateral con el contexto CAG (`systemPrompt` y `cacheFiles`) proveniente de `/estimation-context`. El layout MUST colapsar a una sola columna en viewports estrechos (bajo el breakpoint `lg`) sin desbordamiento.
+The page SHALL present a two-panel composition: a main column with the input form and the result, and a sidebar with the CAG context (`systemPrompt` and `cacheFiles`) coming from `/estimation-context`. The layout MUST collapse to a single column on narrow viewports (below the `lg` breakpoint) without overflow.
 
-#### Scenario: Dos paneles en pantalla ancha
+#### Scenario: Two panels on a wide screen
 
-- **WHEN** la app se ve en un viewport ancho (≥ `lg`)
-- **THEN** el formulario y el resultado ocupan la columna principal y el contexto CAG se muestra en la barra lateral
+- **WHEN** the app is viewed on a wide viewport (≥ `lg`)
+- **THEN** the form and the result occupy the main column and the CAG context is shown in the sidebar
 
-#### Scenario: Una columna en pantalla estrecha
+#### Scenario: One column on a narrow screen
 
-- **WHEN** la app se ve bajo el breakpoint `lg`
-- **THEN** los paneles se apilan en una sola columna sin desbordamiento horizontal
+- **WHEN** the app is viewed below the `lg` breakpoint
+- **THEN** the panels stack into a single column without horizontal overflow

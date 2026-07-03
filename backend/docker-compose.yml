@@ -10,6 +10,23 @@ services:
       timeout: 3s
       retries: 3
 
+  postgres:
+    image: pgvector/pgvector:pg16
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=cagdemo
+      - POSTGRES_PASSWORD=cagdemo
+      - POSTGRES_DB=cagdemo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cagdemo"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   aspire-dashboard:
     image: mcr.microsoft.com/dotnet/aspire-dashboard:9.0
     ports:
@@ -18,3 +35,6 @@ services:
     environment:
       - DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true
     restart: unless-stopped
+
+volumes:
+  pgdata:

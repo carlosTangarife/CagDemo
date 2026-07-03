@@ -13,4 +13,5 @@ public interface IMetricsRecorder
     void RecordFallbackAttempt(string fromProvider, string toProvider);
     void RecordGuardrailTrigger(string type, string action);
     void RecordContentRetry(string provider, int attempt, string reason);
+    void RecordSemanticLookup(double score, bool used);
 }

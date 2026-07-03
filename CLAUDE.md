@@ -63,12 +63,12 @@ One line each — full rationale lives in the backend README (*Why MEAI* / *Why 
 
 - **MEAI (`IChatClient`)** — one interface for every provider; switching is config-only (enables the failover chain).
 - **VSA + Clean Architecture per slice** — each feature owns `Domain → Application → Infrastructure → Presentation`; dependencies flow inward.
-- **Decorator chain** — `CachedEstimationDecorator → ProviderFailoverPipeline → AiEstimationService`, each a single concern behind `IEstimationService`.
+- **Decorator chain** — `ExactMatchCacheDecorator → SemanticCacheDecorator → ProviderFailoverPipeline → AiEstimationService`, each a single concern behind `IEstimationService`. L1 (exact hash, Redis) runs before L2 (semantic: OpenAI embedding + pgvector KNN); L2 is optional (`SemanticCache.Enabled` + OpenAI key) and ships in shadow-mode.
 - **Typed `EstimationResult`** — bound to a JSON Schema via MEAI structured output; per-call observability rides separately in `CallMetadata`.
 - **Single JSON response (no SSE)** — the endpoint returns the full typed result; the frontend owns presentation.
 - **CAG before RAG** — `ICacheService` is the seam for a future vector-search swap; no other layer changes.
 
-**Important DI detail:** `ProviderFailoverPipeline` is registered as its **concrete type only** (not as `IEstimationService`), avoiding circular resolution when the Estimation slice DI (`Features/Estimation/DependencyInjection.cs` → `AddEstimationFeature`) wraps it in `CachedEstimationDecorator`.
+**Important DI detail:** `ProviderFailoverPipeline` is registered as its **concrete type only** (not as `IEstimationService`), avoiding circular resolution when the Estimation slice DI (`Features/Estimation/DependencyInjection.cs` → `AddEstimationFeature`) wraps it in `SemanticCacheDecorator` (optional) and `ExactMatchCacheDecorator`.
 
 ---
 

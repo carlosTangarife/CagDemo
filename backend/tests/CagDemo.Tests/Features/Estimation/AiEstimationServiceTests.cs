@@ -20,6 +20,10 @@ public class AiEstimationServiceTests
     private const string OutOfScopeJson =
         """{"status":"OutOfScope","summary":"Out of scope: not a software project","totalDurationWeeks":0,"totalCostEur":0,"confidencePct":0,"phases":[]}""";
 
+    // Coherent (totals reconcile) but low confidence -> passes validation, then the scope filter fires.
+    private const string LowConfidenceJson =
+        """{"status":"Estimated","summary":"maybe","totalDurationWeeks":10,"totalCostEur":12000,"confidencePct":20,"phases":[{"name":"Design","durationWeeks":4,"costEur":4000,"confidencePct":20,"assumptions":["a"]},{"name":"Build","durationWeeks":6,"costEur":8000,"confidencePct":20,"assumptions":["a"]}]}""";
+
     private static ChatResponse Resp(string json) => new(new ChatMessage(ChatRole.Assistant, json));
 
     private static (AiEstimationService Service, IChatClient Client, IMetricsRecorder Metrics) Build(int maxContentRetries)
@@ -70,6 +74,28 @@ public class AiEstimationServiceTests
         Assert.Empty(outcome.Result.Phases);
         await client.Received(1).GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
         metrics.DidNotReceive().RecordContentRetry(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task LowConfidenceEstimated_IsFilteredToInsufficientInfo()
+    {
+        var client = Substitute.For<IChatClient>();
+        var renderer = Substitute.For<ITemplateRenderer>();
+        renderer.RenderPromptsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<EstimationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<(string, string)>(("system", "user")));
+        client.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Resp(LowConfidenceJson)));
+
+        var service = new AiEstimationService(
+            client, renderer, "v3", new EstimationResultValidator(), Substitute.For<IMetricsRecorder>(),
+            maxContentRetries: 2, defaultOptions: null, provider: "test", model: "m",
+            scopeFilter: new ScopeResponseFilter(lowConfidenceThreshold: 30));
+
+        EstimationOutcome outcome = await service.ExecuteAsync(Request(), "context");
+
+        Assert.Equal(EstimationStatus.InsufficientInfo, outcome.Result.Status);
+        Assert.Empty(outcome.Result.Phases);
+        Assert.Equal(0, outcome.Result.TotalCostEur);
     }
 
     [Fact]

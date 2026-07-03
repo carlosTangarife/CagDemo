@@ -291,7 +291,14 @@ function LastCallSection({ response }: { response: EstimationResponse | null }) 
           <p className="text-xs italic text-fg-subtle">No call made yet.</p>
         ) : meta.fromCache ? (
           <div className="space-y-2" data-testid="cache-badge">
-            <Badge tone="brand">Served from cache</Badge>
+            <Badge tone="brand">
+              {meta.cacheKind === "Semantic" ? "Semantic cache hit" : "Served from cache"}
+            </Badge>
+            {meta.cacheKind === "Semantic" && meta.similarityScore !== null ? (
+              <div data-testid="similarity-score">
+                <MetricRow label="Similarity" value={`${(meta.similarityScore * 100).toFixed(1)}%`} />
+              </div>
+            ) : null}
             <MetricRow label="Duration" value={`${(meta.durationMs / 1000).toFixed(2)}s`} />
             <MetricRow label="Prompt version" value={response!.promptVersion} />
           </div>

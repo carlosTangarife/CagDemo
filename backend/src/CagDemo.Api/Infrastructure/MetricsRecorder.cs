@@ -57,4 +57,11 @@ public class MetricsRecorder : IMetricsRecorder
     {
         Telemetry.ContentRetries.Add(1, new TagList { { "provider", provider }, { "attempt", attempt }, { "reason", reason } });
     }
+
+    public void RecordSemanticLookup(double score, bool used)
+    {
+        // Bucket the score so the metric stays low-cardinality while still supporting calibration.
+        string scoreBucket = (Math.Floor(score * 20) / 20).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        Telemetry.SemanticLookups.Add(1, new TagList { { "used", used }, { "score_bucket", scoreBucket } });
+    }
 }

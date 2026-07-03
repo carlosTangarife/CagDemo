@@ -1,5 +1,8 @@
 export type Status = "idle" | "loading" | "done" | "error";
 
+// Which cache (if any) served the result. Mirrors backend CacheKind.
+export type CacheKind = "None" | "Exact" | "Semantic";
+
 export type CallMetadata = {
   provider: string;
   model: string;
@@ -9,6 +12,9 @@ export type CallMetadata = {
   durationMs: number;
   finishReason: string | null;
   costEstimateUsd: number;
+  // Additive fields for the two-cache chain. `similarityScore` is set only on a semantic hit.
+  cacheKind: CacheKind;
+  similarityScore: number | null;
 };
 
 export type CacheFile = {

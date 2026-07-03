@@ -69,3 +69,12 @@ rules:
     - E2E GATE — if the change touches `ui/`, the `/estimate` response contract,
       or an input/output guardrail, the LAST task MUST be
       "Run `./run.sh test` (E2E gate) — must pass". Archive checks its completion.
+    - LIVING DOCS GATE — if the change adds/modifies/removes any step of the
+      estimation flow/pipeline (decorators, input/output guardrails, L1/L2 cache
+      layers, `/estimate` behavior, LLM providers, or any step of the
+      request→response path), include a task to update the living documentation —
+      regenerate `diagrams/estimation-pipeline.{md,drawio,png}` (PNG via the
+      `diagram-export` skill), and update the pipeline/decorator-chain descriptions
+      in `openspec/project.md`, `CLAUDE.md`, and the READMEs
+      (`backend/src/CagDemo.Api/README.md` + root `README.md`), plus the Postman
+      collection if the contract changed. Archive checks its completion.

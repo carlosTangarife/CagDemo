@@ -10,7 +10,7 @@ using Xunit;
 
 namespace CagDemo.Tests.Features.Estimation;
 
-public class CachedEstimationDecoratorTests
+public class ExactMatchCacheDecoratorTests
 {
     private static EstimationResult Result() => new(
         Summary: "cached",
@@ -22,8 +22,8 @@ public class CachedEstimationDecoratorTests
     private static EstimationRequest Request() =>
         new("Build a real web application now", ProjectType.WebSaaS, DetailLevel.Medium, OutputFormat.PhasesTable);
 
-    private static CachedEstimationDecorator BuildDecorator(IEstimationService inner, IDistributedCache cache) =>
-        new(inner, cache, ttlSeconds: 60, NullLogger<CachedEstimationDecorator>.Instance, Substitute.For<IMetricsRecorder>(), "fingerprint");
+    private static ExactMatchCacheDecorator BuildDecorator(IEstimationService inner, IDistributedCache cache) =>
+        new(inner, cache, ttlSeconds: 60, NullLogger<ExactMatchCacheDecorator>.Instance, Substitute.For<IMetricsRecorder>(), "fingerprint");
 
     [Fact]
     public async Task CacheHit_Returns_Deserialized_Without_Calling_Inner()
@@ -86,7 +86,7 @@ public class CachedEstimationDecoratorTests
     {
         var request = new EstimationRequest("Test description", ProjectType.MobileApp, DetailLevel.Detailed, OutputFormat.LineItems);
 
-        string json = CachedEstimationDecorator.SerializeRequest(request);
+        string json = ExactMatchCacheDecorator.SerializeRequest(request);
 
         var deserialized = JsonSerializer.Deserialize<JsonElement>(json);
         Assert.Equal("Test description", deserialized.GetProperty("Description").GetString());
@@ -101,7 +101,7 @@ public class CachedEstimationDecoratorTests
         var a = new EstimationRequest("Build a mobile app", ProjectType.MobileApp, DetailLevel.Summary, OutputFormat.PhasesTable);
         var b = new EstimationRequest("Build a mobile app", ProjectType.MobileApp, DetailLevel.Summary, OutputFormat.PhasesTable);
 
-        Assert.Equal(CachedEstimationDecorator.SerializeRequest(a), CachedEstimationDecorator.SerializeRequest(b));
+        Assert.Equal(ExactMatchCacheDecorator.SerializeRequest(a), ExactMatchCacheDecorator.SerializeRequest(b));
     }
 
     [Fact]
@@ -110,6 +110,6 @@ public class CachedEstimationDecoratorTests
         var a = new EstimationRequest("Build a mobile app", ProjectType.MobileApp, DetailLevel.Summary, OutputFormat.PhasesTable);
         var b = new EstimationRequest("Build a web app", ProjectType.WebSaaS, DetailLevel.Detailed, OutputFormat.Narrative);
 
-        Assert.NotEqual(CachedEstimationDecorator.SerializeRequest(a), CachedEstimationDecorator.SerializeRequest(b));
+        Assert.NotEqual(ExactMatchCacheDecorator.SerializeRequest(a), ExactMatchCacheDecorator.SerializeRequest(b));
     }
 }

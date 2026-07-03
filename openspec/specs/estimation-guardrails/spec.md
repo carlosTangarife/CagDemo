@@ -2,77 +2,77 @@
 
 ## Purpose
 
-Proteger el flujo de estimación con guardrails de entrada y salida: validación semántica del input (moderación, inyección de prompts, PII) antes de tocar el LLM o la caché; degradación con gracia para descripciones fuera de scope o con información insuficiente; reintento de contenido con realimentación cuando un resultado incoherente falla la validación de negocio; y un contrato de estados de cara al usuario que distingue errores (`code`) de declinaciones (`result.status`) sin parsear texto.
+Protect the estimation flow with input and output guardrails: semantic input validation (moderation, prompt injection, PII) before touching the LLM or the cache; graceful degradation for out-of-scope descriptions or those with insufficient information; content retry with feedback when an incoherent result fails business validation; and a user-facing status contract that distinguishes errors (`code`) from declines (`result.status`) without parsing text.
 
 ## Requirements
 
-### Requirement: Validación semántica del input (moderación, inyección, PII)
+### Requirement: Semantic input validation (moderation, injection, PII)
 
-Antes de componer el prompt y **antes de consultar la caché**, el sistema SHALL validar la `description` con `IInputModerator`: una llamada a la Moderation API (OpenAI) más heurísticas locales (patrones de prompt injection y expresiones regulares de PII). La política de fallo MUST ser **exception**: si dispara en modo enforcing, el endpoint MUST responder `400` con el `code` correspondiente, NO MUST llamar al LLM y NO MUST tocar la caché. La moderación MUST ser independiente del proveedor que sirve la estimación. Cada guardrail MUST poder ejecutarse en **modo shadow** (registra una métrica y no bloquea) antes de activarse en enforcing.
+Before composing the prompt and **before consulting the cache**, the system SHALL validate the `description` with `IInputModerator`: a call to the (OpenAI) Moderation API plus local heuristics (prompt-injection patterns and PII regular expressions). The failure policy MUST be **exception**: if it fires in enforcing mode, the endpoint MUST respond `400` with the corresponding `code`, MUST NOT call the LLM, and MUST NOT touch the cache. Moderation MUST be independent of the provider serving the estimate. Each guardrail MUST be able to run in **shadow mode** (records a metric and does not block) before being switched to enforcing.
 
-#### Scenario: Input ofensivo se rechaza con 400
+#### Scenario: Offensive input is rejected with 400
 
-- **WHEN** la `description` es marcada por la Moderation API en modo enforcing
-- **THEN** el endpoint responde `400` con `code: moderation_flagged`, sin llamar al LLM ni consultar la caché
+- **WHEN** the `description` is flagged by the Moderation API in enforcing mode
+- **THEN** the endpoint responds `400` with `code: moderation_flagged`, without calling the LLM or consulting the cache
 
-#### Scenario: Prompt injection se rechaza con 400
+#### Scenario: Prompt injection is rejected with 400
 
-- **WHEN** la `description` contiene un patrón de inyección (p. ej. "ignore all previous instructions")
-- **THEN** el endpoint responde `400` con `code: prompt_injection`
+- **WHEN** the `description` contains an injection pattern (e.g. "ignore all previous instructions")
+- **THEN** the endpoint responds `400` with `code: prompt_injection`
 
-#### Scenario: PII detectada se rechaza con 400
+#### Scenario: Detected PII is rejected with 400
 
-- **WHEN** la `description` contiene PII (email, teléfono, IBAN) en modo enforcing
-- **THEN** el endpoint responde `400` con `code: pii_detected`
+- **WHEN** the `description` contains PII (email, phone, IBAN) in enforcing mode
+- **THEN** the endpoint responds `400` with `code: pii_detected`
 
-#### Scenario: Modo shadow registra pero no bloquea
+#### Scenario: Shadow mode records but does not block
 
-- **WHEN** un guardrail está en modo shadow y dispararía
-- **THEN** se registra `RecordGuardrailTrigger(type, "shadow")` y la petición continúa hacia el LLM
+- **WHEN** a guardrail is in shadow mode and would fire
+- **THEN** `RecordGuardrailTrigger(type, "shadow")` is recorded and the request continues toward the LLM
 
-### Requirement: Degradación con gracia para fuera-de-scope e info insuficiente
+### Requirement: Graceful degradation for out-of-scope and insufficient info
 
-El prompt (versión `v3`) SHALL instruir al modelo para que, si la descripción no es un proyecto de software (`OutOfScope`) o es demasiado vaga (`InsufficientInfo`), devuelva el `Status` correspondiente (definido en la capability `structured-estimation`) con `Phases` vacía, totales en `0` y un `Summary` explicativo, sin inventar fases. La política de fallo MUST ser **filter**: el resultado degradado se sirve con `200`, no como error.
+The prompt (version `v3`) SHALL instruct the model so that, if the description is not a software project (`OutOfScope`) or is too vague (`InsufficientInfo`), it returns the corresponding `Status` (defined in the `structured-estimation` capability) with empty `Phases`, totals at `0`, and an explanatory `Summary`, without inventing phases. The failure policy MUST be **filter**: the degraded result is served with `200`, not as an error.
 
-#### Scenario: Reforma del baño se devuelve como OutOfScope
+#### Scenario: A bathroom remodel is returned as OutOfScope
 
-- **WHEN** la `description` es "reformar el cuarto de baño de mi casa"
-- **THEN** el endpoint responde `200` con `result.status == OutOfScope`, `Phases` vacía y un `Summary` que explica que no es software
+- **WHEN** the `description` is "remodel my house's bathroom"
+- **THEN** the endpoint responds `200` with `result.status == OutOfScope`, empty `Phases`, and a `Summary` explaining that it is not software
 
-#### Scenario: Descripción vaga se devuelve como InsufficientInfo
+#### Scenario: A vague description is returned as InsufficientInfo
 
-- **WHEN** la `description` es demasiado vaga para estimar (p. ej. "hazme una app")
-- **THEN** el endpoint responde `200` con `result.status == InsufficientInfo` y un `Summary` que pide los datos que faltan
+- **WHEN** the `description` is too vague to estimate (e.g. "build me an app")
+- **THEN** the endpoint responds `200` with `result.status == InsufficientInfo` and a `Summary` asking for the missing data
 
-### Requirement: Reintento de contenido con realimentación (fix + retry)
+### Requirement: Content retry with feedback (fix + retry)
 
-Cuando un resultado `Estimated` falla la validación de coherencia de negocio, el servicio SHALL reintentar realimentando al modelo: añade la respuesta previa y el error de validación como mensajes de seguimiento y vuelve a llamar, hasta `MaxContentRetries`. Este reintento de **contenido** MUST ser independiente del reintento de **transporte** del `ProviderFailoverPipeline` (rate-limit/timeout/5xx). Un resultado válido (incluido `Status != Estimated`) MUST devolverse sin reintentar. Si se agotan los reintentos, el servicio MUST lanzar `IncoherentEstimationException`, que MUST propagarse sin failover y mapear a `502 code: incoherent`. Solo resultados válidos MUST escribirse en la caché.
+When an `Estimated` result fails the business-coherence validation, the service SHALL retry by feeding the model back: it appends the previous response and the validation error as follow-up messages and calls again, up to `MaxContentRetries`. This **content** retry MUST be independent of the **transport** retry in the `ProviderFailoverPipeline` (rate-limit/timeout/5xx). A valid result (including `Status != Estimated`) MUST be returned without retrying. If the retries are exhausted, the service MUST throw `IncoherentEstimationException`, which MUST propagate without failover and map to `502 code: incoherent`. Only valid results MUST be written to the cache.
 
-#### Scenario: Incoherencia se corrige al reintentar
+#### Scenario: Incoherence is corrected on retry
 
-- **WHEN** la primera respuesta `Estimated` tiene sumas que no cuadran y la segunda (tras realimentar el error) sí cuadra
-- **THEN** el servicio devuelve la segunda respuesta con `200` y registra `RecordContentRetry`
+- **WHEN** the first `Estimated` response has sums that do not add up and the second (after feeding back the error) does add up
+- **THEN** the service returns the second response with `200` and records `RecordContentRetry`
 
-#### Scenario: Declinación válida no se reintenta
+#### Scenario: A valid decline is not retried
 
-- **WHEN** la respuesta es un `OutOfScope` válido
-- **THEN** el servicio la devuelve de inmediato sin consumir reintentos
+- **WHEN** the response is a valid `OutOfScope`
+- **THEN** the service returns it immediately without consuming retries
 
-#### Scenario: Reintentos agotados devuelven 502
+#### Scenario: Exhausted retries return 502
 
-- **WHEN** tras `MaxContentRetries` el resultado `Estimated` sigue siendo incoherente
-- **THEN** el endpoint responde `502 code: incoherent` y el resultado incoherente NO se escribe en la caché
+- **WHEN** after `MaxContentRetries` the `Estimated` result is still incoherent
+- **THEN** the endpoint responds `502 code: incoherent` and the incoherent result is NOT written to the cache
 
-### Requirement: Contrato de estados de cara al usuario (code + status)
+### Requirement: User-facing status contract (code + status)
 
-El sistema SHALL exponer al usuario un estado explícito por cada situación, a través de dos discriminadores. Las respuestas de error (4xx/5xx) MUST incluir un campo `code` legible por máquina además del mensaje `error`; los valores MUST incluir `validation` (`400`), `moderation_flagged` / `prompt_injection` / `pii_detected` (`400`), `incoherent` (`502`) y `degraded` (`503`). Las respuestas `200` MUST exponer `result.status` para distinguir una estimación real (`Estimated`) de una degradación (`OutOfScope` / `InsufficientInfo`). El frontend MUST seleccionar la UX según `code` (rechazo) o `status` (declinación vs tabla), sin parsear el texto del mensaje.
+The system SHALL expose an explicit status to the user for each situation, through two discriminators. Error responses (4xx/5xx) MUST include a machine-readable `code` field in addition to the `error` message; the values MUST include `validation` (`400`), `moderation_flagged` / `prompt_injection` / `pii_detected` (`400`), `incoherent` (`502`) and `degraded` (`503`). `200` responses MUST expose `result.status` to distinguish a real estimate (`Estimated`) from a degradation (`OutOfScope` / `InsufficientInfo`). The frontend MUST select the UX according to `code` (rejection) or `status` (decline vs table), without parsing the message text.
 
-#### Scenario: El error trae un code estable
+#### Scenario: The error carries a stable code
 
-- **WHEN** el endpoint responde con un error
-- **THEN** el cuerpo es `{ "error": <mensaje>, "code": <code estable> }` y el frontend elige el mensaje según `code`
+- **WHEN** the endpoint responds with an error
+- **THEN** the body is `{ "error": <message>, "code": <stable code> }` and the frontend chooses the message according to `code`
 
-#### Scenario: El 200 distingue estimación de declinación
+#### Scenario: The 200 distinguishes an estimate from a decline
 
-- **WHEN** el endpoint responde `200`
-- **THEN** el frontend renderiza la tabla de fases si `result.status == Estimated`, o una tarjeta explicativa si es `OutOfScope` / `InsufficientInfo`
+- **WHEN** the endpoint responds `200`
+- **THEN** the frontend renders the phases table if `result.status == Estimated`, or an explanatory card if it is `OutOfScope` / `InsufficientInfo`

@@ -13,8 +13,10 @@ using Google.GenAI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using OpenAI;
 using OpenAI.Chat;
+using Pgvector;
 
 namespace CagDemo.Features.Estimation;
 
@@ -50,13 +52,27 @@ public static class DependencyInjection
         // Concrete type only — avoids circular resolution when the cache decorator wraps it.
         services.AddSingleton<ProviderFailoverPipeline>();
 
-        // Redis cache + the outer decorator, exposed as the sole IEstimationService.
+        // Redis (exact-match L1) cache. Semantic (L2) cache is optional and added below.
         RedisSettings redis = configuration.GetSection(RedisSettings.SectionName).Get<RedisSettings>() ?? new();
         services.AddStackExchangeRedisCache(options =>
         {
             options.Configuration = redis.ConnectionString;
         });
 
+        SemanticCacheSettings semantic = configuration.GetSection(SemanticCacheSettings.SectionName).Get<SemanticCacheSettings>() ?? new();
+        services.Configure<SemanticCacheSettings>(configuration.GetSection(SemanticCacheSettings.SectionName));
+
+        // The semantic layer is active only when enabled AND an OpenAI key exists (embeddings reuse
+        // the configured OpenAI credential). Absent a key it stays a pass-through so the app still boots.
+        string openAiKey = settings.OpenAI.ApiKey;
+        bool semanticActive = semantic.Enabled && !string.IsNullOrWhiteSpace(openAiKey);
+        if (semanticActive)
+        {
+            services.AddSemanticCache(semantic, openAiKey);
+        }
+
+        // The two-cache chain, exposed as the sole IEstimationService, ordered cheapest-first:
+        //   ExactMatchCacheDecorator (L1, hash) → SemanticCacheDecorator (L2, embedding) → ProviderFailoverPipeline → AI
         services.AddSingleton<IEstimationService>(sp =>
         {
             // Computed lazily so templates are read from ContentRootPath (the same copy the
@@ -65,16 +81,49 @@ public static class DependencyInjection
             string contentRoot = sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
             string fingerprint = ModelFingerprint.Compute(llm, contentRoot);
 
-            return new CachedEstimationDecorator(
-                sp.GetRequiredService<ProviderFailoverPipeline>(),
+            IEstimationService afterSemantic = sp.GetRequiredService<ProviderFailoverPipeline>();
+            if (semanticActive)
+            {
+                afterSemantic = new SemanticCacheDecorator(
+                    afterSemantic,
+                    sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+                    sp.GetRequiredService<ISemanticCacheStore>(),
+                    sp.GetRequiredService<IOptions<SemanticCacheSettings>>().Value,
+                    fingerprint,
+                    sp.GetRequiredService<IMetricsRecorder>(),
+                    sp.GetRequiredService<ILogger<SemanticCacheDecorator>>());
+            }
+
+            return new ExactMatchCacheDecorator(
+                afterSemantic,
                 sp.GetRequiredService<IDistributedCache>(),
                 redis.TtlSeconds,
-                sp.GetRequiredService<ILogger<CachedEstimationDecorator>>(),
+                sp.GetRequiredService<ILogger<ExactMatchCacheDecorator>>(),
                 sp.GetRequiredService<IMetricsRecorder>(),
                 fingerprint);
         });
 
         return services;
+    }
+
+    // Registers the semantic (L2) cache primitives: the OpenAI embedding generator (MEAI), the
+    // pgvector data source + store, and the idempotent startup schema initializer.
+    private static void AddSemanticCache(this IServiceCollection services, SemanticCacheSettings semantic, string openAiKey)
+    {
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(_ =>
+            new OpenAIClient(new ApiKeyCredential(openAiKey))
+                .GetEmbeddingClient(semantic.EmbeddingModel)
+                .AsIEmbeddingGenerator());
+
+        services.AddSingleton(_ =>
+        {
+            NpgsqlDataSourceBuilder builder = new(semantic.ConnectionString);
+            builder.UseVector();
+            return builder.Build();
+        });
+
+        services.AddSingleton<ISemanticCacheStore, PgVectorSemanticCacheStore>();
+        services.AddHostedService<SemanticCacheInitializer>();
     }
 
     private static void AddGeminiProvider(this IServiceCollection services, ProviderSettings settings)
@@ -167,8 +216,12 @@ public static class DependencyInjection
         // EstimationResultValidator is stateless — a fresh instance is the correct, captive-free choice.
         IValidator<EstimationResult> validator = new EstimationResultValidator();
 
+        ScopeFilterSettings scope = sp.GetRequiredService<IConfiguration>()
+            .GetSection(ScopeFilterSettings.SectionName).Get<ScopeFilterSettings>() ?? new();
+        IScopeResponseFilter scopeFilter = new ScopeResponseFilter(scope.LowConfidenceThreshold, scope.Enabled);
+
         return new AiEstimationService(
             client, renderer, llm.PromptVersion, validator, metrics,
-            llm.Resilience.MaxContentRetries, options, name, model);
+            llm.Resilience.MaxContentRetries, options, name, model, scopeFilter);
     }
 }
