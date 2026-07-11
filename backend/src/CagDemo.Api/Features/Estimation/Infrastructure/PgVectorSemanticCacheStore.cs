@@ -32,6 +32,14 @@ public class PgVectorSemanticCacheStore : ISemanticCacheStore
 
         // Idempotent — safe on every boot (D migration step 2).
         await Execute(connection, "CREATE EXTENSION IF NOT EXISTS vector;", cancellationToken);
+
+        // On a FRESH database the data source loaded its type catalog on this very connection —
+        // before the CREATE EXTENSION above ran — so the client-side 'vector' type (registered via
+        // UseVector) is unresolvable and every Vector parameter throws "Cannot resolve 'vector' to a
+        // fully qualified datatype name", making L2 silently fail open. Reload the types now that the
+        // extension exists so all subsequent connections from this data source can bind vectors.
+        await connection.ReloadTypesAsync();
+
         await Execute(connection,
             $"""
             CREATE TABLE IF NOT EXISTS semantic_cache (
