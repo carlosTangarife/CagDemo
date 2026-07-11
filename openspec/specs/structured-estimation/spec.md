@@ -3,9 +3,7 @@
 ## Purpose
 
 Generate project estimates as a typed object (`EstimationResult`) with a schema guaranteed by the LLM provider, internal business-coherence validation, and exposure as a typed (non-streaming) JSON response by the `POST /estimate` endpoint. The LLM stops being a box that produces free text and becomes a function with a typed return.
-
 ## Requirements
-
 ### Requirement: Structured return type for the estimation
 
 The estimation service SHALL return a typed `EstimationResult` object. `EstimationResult` MUST contain a `Status` discriminator (`EstimationStatus`: `Estimated`, `OutOfScope`, `InsufficientInfo`), a summary (`Summary`), totals (`TotalDurationWeeks`, `TotalCostEur`, `ConfidencePct`) and a list of phases (`Phases`). When `Status == Estimated`, the result MUST contain at least one phase and coherent totals; when `Status` is `OutOfScope` or `InsufficientInfo`, `Phases` MUST be empty, the totals MUST be `0`, and `Summary` MUST explain why no estimate is produced. The JSON Schema sent to the LLM MUST be derived from this type (via MEAI) and MUST allow the degraded shape (empty phases and totals at `0`).
@@ -98,17 +96,24 @@ The AI service SHALL always return `EstimationResult` (the rich shape) and NEVER
 
 ### Requirement: Cache and metadata preserved over the typed object
 
-The system SHALL preserve the Redis cache behavior and the metadata collection over the non-streaming flow. The `CachedEstimationDecorator` MUST cache the complete (serialized) `EstimationResult` under the same key strategy (including `modelFingerprint`). The metadata (`CallMetadata`: provider, model, input/output tokens, `FinishReason`, cost, duration, `FromCache`) MUST be collected from `ChatResponse<EstimationResult>`, recorded in metrics exactly once, and **returned to the client inside `EstimationResponse.Metadata`** so the frontend can show which model/provider resolved the estimate.
+The system SHALL preserve the exact-match (Redis) cache behavior and the metadata collection over the non-streaming flow, now with **two** chained cache decorators. The exact-match decorator — renamed from `CachedEstimationDecorator` to `ExactMatchCacheDecorator` — MUST cache the complete (serialized) `EstimationResult` in Redis under the same key strategy (including `modelFingerprint`), with no behavior change. The metadata (`CallMetadata`: provider, model, input/output tokens, `FinishReason`, cost, duration, `FromCache`) MUST be collected from `ChatResponse<EstimationResult>`, recorded in metrics exactly once, and **returned to the client inside `EstimationResponse.Metadata`** so the frontend can show which model/provider resolved the estimate.
 
-#### Scenario: A cache hit returns the cached object
+`CallMetadata` MUST gain two **additive** fields: `CacheKind` (enum `{ None, Exact, Semantic }`) and `SimilarityScore` (`double?`, null except on a semantic hit). `FromCache` is retained for backward compatibility and MUST be derived consistently from `CacheKind != None`. The public `EstimationResponse` envelope (Result, Metadata, PromptVersion) does NOT change — only fields are added to `CallMetadata`. An exact hit MUST be tagged `CacheKind.Exact`; a semantic hit `CacheKind.Semantic` with its `SimilarityScore`; an uncached LLM call `CacheKind.None`.
 
-- **WHEN** a cache entry exists for the request key
-- **THEN** the `EstimationResult` deserialized from cache is returned without calling the LLM, recording the hit in metrics
+#### Scenario: An exact cache hit returns the cached object
+
+- **WHEN** an entry exists in the exact-match (L1) cache for the request key
+- **THEN** the `EstimationResult` deserialized from cache is returned without calling the LLM, recording the hit in metrics, with `CallMetadata.CacheKind == Exact` and `FromCache == true`
 
 #### Scenario: A cache miss caches the complete result
 
-- **WHEN** no cache entry exists and the LLM responds
-- **THEN** the complete typed result is serialized and stored in cache with its TTL, and the miss is recorded
+- **WHEN** no exact cache entry and no usable semantic hit exist, and the LLM responds
+- **THEN** the complete typed result is serialized and stored in both caches per their TTL, and the miss is recorded, with `CallMetadata.CacheKind == None`
+
+#### Scenario: A semantic hit is reflected in the metadata
+
+- **WHEN** a semantic (L2) hit serves a cached result in enforce mode
+- **THEN** `CallMetadata.CacheKind == Semantic` and `SimilarityScore` contains the similarity score of the served neighbor
 
 #### Scenario: Cost and token metrics are recorded once
 
@@ -128,3 +133,4 @@ The `ProviderFailoverPipeline` SHALL maintain ordered failover across providers 
 
 - **WHEN** no provider manages to produce a valid `EstimationResult`
 - **THEN** the pipeline throws `ServiceDegradedException`
+
